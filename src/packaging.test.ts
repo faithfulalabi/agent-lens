@@ -487,7 +487,17 @@ function job(name: string): string {
 }
 
 describe('publish ships the smoke-tested tarball from CI over OIDC', () => {
-  const JOBS = ['lint', 'test', 'smoke', 'release', 'automerge', 'publish-check', 'publish'];
+  const JOBS = [
+    'lint',
+    'test',
+    'compat',
+    'dependency-review',
+    'smoke',
+    'release',
+    'automerge',
+    'publish-check',
+    'publish',
+  ];
 
   it('keeps the required-check job names lint, test and smoke', () => {
     for (const name of ['lint', 'test', 'smoke']) expect(job(name)).toContain(`name: ${name}\n`);
@@ -535,8 +545,7 @@ describe('publish ships the smoke-tested tarball from CI over OIDC', () => {
         'ui/src/__tests__/spec-excerpt.ts, which is tracked.',
     ).not.toContain('AGENT_LENS_SPEC_TAR');
 
-    // The three fork-reachable jobs — the ones the `main` ruleset requires.
-    for (const name of ['lint', 'test', 'smoke']) {
+    for (const name of ['lint', 'test', 'compat', 'dependency-review', 'smoke']) {
       expect(`${name}: ${job(name).includes('secrets.')}`).toBe(`${name}: false`);
     }
 
@@ -549,6 +558,12 @@ describe('publish ships the smoke-tested tarball from CI over OIDC', () => {
     }
   });
 
+  it('pins every action to a full commit SHA', () => {
+    const refs = [...CI_WORKFLOW.matchAll(/uses: [^@\s]+@(\S+)/g)].map((m) => m[1]);
+    expect(refs.length).toBeGreaterThan(0);
+    for (const ref of refs) expect(ref).toMatch(/^[0-9a-f]{40}$/);
+  });
+
   it('runs on pull_request and never on pull_request_target', () => {
     // `pull_request_target` would run head-ref code with base-repo secrets — the
     // standard fork-PR exfiltration shape.
@@ -557,8 +572,8 @@ describe('publish ships the smoke-tested tarball from CI over OIDC', () => {
   });
 
   it('skips the whole release chain on a fork PR, which is why no job needs a spec', () => {
-    // Every job downstream of `release` `needs:` it, so this gate is what makes
-    // lint/test/smoke the only fork-reachable jobs.
+    // Every job downstream of `release` `needs:` it, so this gate keeps the whole
+    // release chain off fork PRs.
     expect(job('release')).toContain("github.event_name == 'push'");
     expect(job('release')).toContain("github.ref == 'refs/heads/main'");
   });
@@ -566,7 +581,7 @@ describe('publish ships the smoke-tested tarball from CI over OIDC', () => {
   it('keeps the tarball smoke drove and hands it to publish', () => {
     const smoke = job('smoke');
     expect(smoke).toContain('SMOKE_KEEP_TGZ:');
-    expect(smoke).toContain('actions/upload-artifact@v4');
+    expect(smoke).toContain('actions/upload-artifact@');
     expect(smoke).toContain('name: package-tarball');
     expect(smoke).toContain('overwrite: true');
     expect(read('scripts', 'pack-smoke.mjs')).toContain('process.env.SMOKE_KEEP_TGZ');

@@ -329,20 +329,21 @@ const [dbFile, tag, mode] = process.argv.slice(2);
 const dir = dirname(dbFile);
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
 
-// Barrier: overlap is the property under test, so neither child may finish
-// before the other starts. Without it the two can serialize and the control arm
-// reports zero contention for a reason that has nothing to do with the pragma.
-writeFileSync(join(dir, 'ready-' + tag), '');
-const deadline = Date.now() + 10000;
-while (Date.now() < deadline) {
-  if (existsSync(join(dir, 'ready-a')) && existsSync(join(dir, 'ready-b'))) break;
-  Atomics.wait(sleeper, 0, 0, 5);
-}
-
 const db = new DatabaseSync(dbFile);
 applyConnectionPragmas(db);
 // The control drives the SAME body; the override is the only delta.
 if (mode === 'starve') db.exec('PRAGMA busy_timeout = 0');
+
+// Barrier: overlap of the write loops is the property under test. It sits after
+// connection setup and polls finely because the whole loop can run faster than
+// either; otherwise the control arm reports zero contention for a reason that
+// has nothing to do with the pragma.
+writeFileSync(join(dir, 'ready-' + tag), '');
+const deadline = Date.now() + 10000;
+while (Date.now() < deadline) {
+  if (existsSync(join(dir, 'ready-a')) && existsSync(join(dir, 'ready-b'))) break;
+  Atomics.wait(sleeper, 0, 0, 1);
+}
 
 const insert = db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)');
 let committed = 0;
