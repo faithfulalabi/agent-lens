@@ -332,34 +332,30 @@ describe('a real blank page is under the threshold', () => {
   // rather than asserting it. A skip here would be the silent-skip failure mode
   // the golden-replay manifest guard exists to prevent, so a missing Chrome is
   // a loud failure with a remediation line.
-  it(
-    'screenshots an empty document below MIN_SHOT_BYTES',
-    async () => {
-      const { chromium } = await import('playwright-core');
-      let browser;
-      try {
-        browser = await chromium.launch({ channel: 'chrome', headless: true });
-      } catch (err) {
-        throw new Error(
-          'render-gate: could not launch Google Chrome via playwright-core ' +
-            `(channel: 'chrome'). Install Google Chrome and re-run. Cause: ${String(err)}`,
-        );
-      }
-      try {
-        const context = await browser.newContext({
-          viewport: { width: 1440, height: 900 },
-          deviceScaleFactor: 1,
-        });
-        const page = await context.newPage();
-        await page.setContent('<!doctype html><title>blank</title>');
-        const shot = await page.screenshot();
-        expect(evaluateShot({ name: 'blank.png', bytes: shot.length }).ok).toBe(false);
-      } finally {
-        await browser.close();
-      }
-    },
-    { timeout: 60_000 },
-  );
+  it('screenshots an empty document below MIN_SHOT_BYTES', async () => {
+    const { chromium } = await import('playwright-core');
+    let browser;
+    try {
+      browser = await chromium.launch({ channel: 'chrome', headless: true });
+    } catch (err) {
+      throw new Error(
+        'render-gate: could not launch Google Chrome via playwright-core ' +
+          `(channel: 'chrome'). Install Google Chrome and re-run. Cause: ${String(err)}`,
+      );
+    }
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 1440, height: 900 },
+        deviceScaleFactor: 1,
+      });
+      const page = await context.newPage();
+      await page.setContent('<!doctype html><title>blank</title>');
+      const shot = await page.screenshot();
+      expect(evaluateShot({ name: 'blank.png', bytes: shot.length }).ok).toBe(false);
+    } finally {
+      await browser.close();
+    }
+  }, 60_000);
 });
 
 describe('buildReport', () => {

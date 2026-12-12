@@ -148,14 +148,17 @@ installed and drove in Chrome, with provenance, over npm trusted publishing (no 
 
 **Version bumps come from commit types.** While the version is `0.x`:
 
-| Commit                    | Bump  | Example           |
-| ------------------------- | ----- | ----------------- |
-| `fix:` / `perf:`          | patch | `0.1.0` → `0.1.1` |
-| `feat:`                   | minor | `0.1.0` → `0.2.0` |
-| `!` or `BREAKING CHANGE:` | minor | `0.1.0` → `0.2.0` |
+| Commit                     | Bump  | Example           |
+| -------------------------- | ----- | ----------------- |
+| `fix:` / `perf:` / `deps:` | patch | `0.1.0` → `0.1.1` |
+| `feat:`                    | minor | `0.1.0` → `0.2.0` |
+| `!` or `BREAKING CHANGE:`  | minor | `0.1.0` → `0.2.0` |
 
 `refactor:`, `docs:`, `test:`, `chore:` and `ci:` never cut a release on their own; they ride along
-with the next `fix` or `feat`. To graduate to `1.0.0`, merge a PR whose description ends with the
+with the next `fix` or `feat`. Dependabot opens weekly grouped PRs titled to fit: `deps:` for runtime
+dependencies (a patch release, so users get the raised floor), `chore:` for dev dependencies and
+`ci:` for action pins. It waits seven days after a version is published before proposing it;
+security updates skip that wait. To graduate to `1.0.0`, merge a PR whose description ends with the
 footer line `Release-As: 1.0.0`; after that, standard semver applies with no config change.
 
 **Fully automatic mode.** Setting the repository variable `RELEASE_AUTOMERGE=true` makes CI enable
