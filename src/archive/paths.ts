@@ -283,7 +283,12 @@ export function refuseSymlinkedLeaf<T>(archivePath: string, open: () => T): T {
     const code = (error as NodeJS.ErrnoException).code;
     // ELOOP: O_NOFOLLOW refused a symlinked final component.
     if (code === 'ELOOP') {
-      throw new Error(`refusing to follow a symlinked archive destination: ${archivePath} (ELOOP)`);
+      throw new Error(
+        `refusing to follow a symlinked archive destination: ${archivePath} (ELOOP)`,
+        {
+          cause: error,
+        },
+      );
     }
     // EEXIST is NOT symlink-specific: O_CREAT|O_EXCL returns it for any
     // pre-existing path. We only reach the create branch when `statSafe` saw
@@ -294,9 +299,12 @@ export function refuseSymlinkedLeaf<T>(archivePath: string, open: () => T): T {
       if (lstatSafe(archivePath)?.isSymbolicLink() === true) {
         throw new Error(
           `refusing to follow a symlinked archive destination: ${archivePath} (EEXIST)`,
+          { cause: error },
         );
       }
-      throw new Error(`archive destination already exists: ${archivePath} (EEXIST)`);
+      throw new Error(`archive destination already exists: ${archivePath} (EEXIST)`, {
+        cause: error,
+      });
     }
     throw error;
   }
