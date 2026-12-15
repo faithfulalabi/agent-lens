@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.2](https://github.com/faithfulalabi/agent-lens/compare/v0.20.1...v0.20.2) (2026-12-15)
+
+
+### Dependencies
+
+* **ui:** upgrade to React 19 ([#191](https://github.com/faithfulalabi/agent-lens/issues/191)) ([1232e17](https://github.com/faithfulalabi/agent-lens/commit/1232e172ea344393d4250855b355df6d39449852))
+
 ## [0.20.1](https://github.com/faithfulalabi/agent-lens/compare/v0.20.0...v0.20.1) (2026-12-12)
 
 
