@@ -130,7 +130,7 @@ export type ContentField = 'text' | 'input';
  * `limit > MAX_LIMIT` clamps — a cap, not a rejection.
  */
 export function parsePageParams(
-  query: Record<string, string>,
+  query: Record<string, string | undefined>,
   fallbackLimit = DEFAULT_LIMIT,
 ): ParseResult<PageParams> {
   let limit = fallbackLimit;
@@ -236,7 +236,9 @@ export function clampRange(range: RawRange | undefined, byteSize: number): Clamp
  * cannot rescue: SQLite truncates the bound string at NUL, losing the closing
  * quote, so both arms throw and the user gets a 500 for text they typed.
  */
-export function parseSearchQuery(query: Record<string, string>): ParseResult<SearchQuery> {
+export function parseSearchQuery(
+  query: Record<string, string | undefined>,
+): ParseResult<SearchQuery> {
   const q = query.q;
   if (q === undefined || q === '' || q.includes('\0')) return { ok: false, error: 'invalid q' };
   const page = parsePageParams(query);
