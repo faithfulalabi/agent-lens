@@ -14,7 +14,7 @@ afterAll(cleanupBuilds);
  * serve collector + UI from one process with nothing reaching the network.
  *
  * A blanket "no http(s):// in dist" grep fails on day one — React's production
- * error decoder, five W3C namespace URIs and Tailwind's own legal banner are all
+ * error decoder, W3C namespace URIs and Tailwind's own legal banner are all
  * in there and none of them can cause a request. Hence the two-tier scan below:
  * anything *fetchable* is forbidden outright, and every remaining literal has to
  * be on a justified allowlist.
@@ -32,7 +32,6 @@ const KNOWN_INERT_URLS: readonly { url: string; why: string }[] = [
     url: 'https://github.com/syntax-tree/hast-util-to-jsx-runtime',
     why: 'hast-util-to-jsx-runtime attaches this documentation URL to conversion errors; never fetched',
   },
-  { url: 'http://www.w3.org/1999/xhtml', why: 'XML namespace identifier; never dereferenced' },
   { url: 'http://www.w3.org/2000/svg', why: 'SVG namespace identifier; never dereferenced' },
   { url: 'http://www.w3.org/1999/xlink', why: 'XLink namespace identifier; never dereferenced' },
   {
@@ -44,8 +43,8 @@ const KNOWN_INERT_URLS: readonly { url: string; why: string }[] = [
     why: 'MathML namespace identifier; never dereferenced',
   },
   {
-    url: 'https://reactjs.org/docs/error-decoder.html?invariant=',
-    why: "React 18 production error decoder — a string in a thrown Error's message; the app never fetches it",
+    url: 'https://react.dev/errors/',
+    why: "React 19 production error decoder — a string in a thrown Error's message; the app never fetches it",
   },
   {
     url: 'https://tailwindcss.com',
