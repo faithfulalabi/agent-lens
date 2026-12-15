@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/faithfulalabi/agent-lens/compare/v0.20.0...v0.20.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **security:** patch hono advisories, add Dependabot and pin CI actions ([#170](https://github.com/faithfulalabi/agent-lens/issues/170)) ([fdff313](https://github.com/faithfulalabi/agent-lens/commit/fdff3139eb4156d7634dfb4a6678e0ea52d20f41))
+
 ## [0.20.0](https://github.com/faithfulalabi/agent-lens/compare/v0.19.0...v0.20.0) (2026-11-05)
 
 
