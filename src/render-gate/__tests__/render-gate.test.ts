@@ -341,6 +341,7 @@ describe('a real blank page is under the threshold', () => {
       throw new Error(
         'render-gate: could not launch Google Chrome via playwright-core ' +
           `(channel: 'chrome'). Install Google Chrome and re-run. Cause: ${String(err)}`,
+        { cause: err },
       );
     }
     try {

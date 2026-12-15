@@ -13,6 +13,9 @@ updates:
       prefix: deps
       prefix-development: chore
     groups:
+      # Lockstep packages come first and take majors too, so they never split across PRs.
+      eslint:
+        patterns: ['eslint', '@eslint/*']
       runtime:
         dependency-type: production
         update-types: [minor, patch]
@@ -22,6 +25,9 @@ updates:
     ignore:
       # Types track the engines floor, not the newest Node.
       - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+      # typescript-eslint caps the TypeScript major it supports.
+      - dependency-name: typescript
         update-types: [version-update:semver-major]
 
   - package-ecosystem: npm
@@ -35,12 +41,17 @@ updates:
       prefix: deps
       prefix-development: chore
     groups:
+      react:
+        patterns: ['react', 'react-dom', '@types/react', '@types/react-dom']
       runtime:
         dependency-type: production
         update-types: [minor, patch]
       dev:
         dependency-type: development
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /

@@ -578,7 +578,7 @@ describe('the yield leaves the event loop to everything else', () => {
       expect((await postWarm(s)).queued).toBe(20);
 
       const reads: number[] = [];
-      let clearedAfter = -1;
+      let clearedAfter: number;
       const deadline = Date.now() + 45_000;
       for (;;) {
         if (Date.now() > deadline) throw new Error('warm never drained');

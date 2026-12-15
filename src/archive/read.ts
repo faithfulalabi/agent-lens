@@ -104,6 +104,7 @@ export function decompressSealedFrame(
     if ((error as NodeJS.ErrnoException).code !== 'Z_BUF_ERROR') throw error;
     throw new Error(
       `truncated sealed archive ${label}: declares ${declared} bytes but 0 decompressed`,
+      { cause: error },
     );
   }
   if (out.length !== declared) {
@@ -143,7 +144,7 @@ export function createArchiveReader(
       return { fd: openSync(`${archivePath}${SEALED_SUFFIX}`, 'r'), sealed: true };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      throw new Error(`no archived bytes for ${archivePath}`);
+      throw new Error(`no archived bytes for ${archivePath}`, { cause: error });
     }
   };
 

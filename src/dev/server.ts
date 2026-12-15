@@ -156,6 +156,7 @@ function refuseIfOwned(dataDir: string): void {
     // uid would otherwise surface as a raw EACCES stack.
     throw new Error(
       `agent-lens dev: cannot read ${configPath} (${String(err)}). ` + remediation(configPath),
+      { cause: err },
     );
   }
   if (prior !== null && pidIsLive(prior.pid)) {
