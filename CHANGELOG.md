@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.3](https://github.com/faithfulalabi/agent-lens/compare/v0.20.2...v0.20.3) (2026-12-15)
+
+
+### Dependencies
+
+* upgrade hono to 5 ([#193](https://github.com/faithfulalabi/agent-lens/issues/193)) ([8b59dcd](https://github.com/faithfulalabi/agent-lens/commit/8b59dcd5f6f2c1d241cdb30f19cb138208d2ec91))
+
 ## [0.20.2](https://github.com/faithfulalabi/agent-lens/compare/v0.20.1...v0.20.2) (2026-12-15)
 
 
