@@ -14,7 +14,7 @@
     "@radix-ui/react-tabs": "^1.1.21",
     "@tanstack/react-virtual": "^3.14.9",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.27.0",
+    "lucide-react": "^1.91.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
