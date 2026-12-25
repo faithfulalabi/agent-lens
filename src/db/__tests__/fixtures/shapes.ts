@@ -9,6 +9,7 @@ export const SESSION_ROW_KEYS = [
   'title',
   'preview',
   'project_path',
+  'project_root',
   'git_branch',
   'model',
   'models',

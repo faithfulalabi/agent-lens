@@ -28,6 +28,7 @@ import type { DriftCounter } from '../transcript/drift.js';
 import type { ParsedLine } from '../transcript/line.js';
 import { resolvePersistedOutput, type ResolveEnv, type SpillState } from '../transcript/spill.js';
 import { PROJECTOR_VERSION } from '../transcript/version.js';
+import type { PaseoWorkspace } from '../paseo/workspaces.js';
 import { estimateCost } from '../shared/pricing.js';
 import { SYNTHETIC_MODEL } from '../shared/model-id.js';
 import type { ArchiveFold } from './freshness.js';
@@ -74,18 +75,24 @@ export interface SessionIndexRow {
   last_activity_at: string;
 }
 
+/** The `project_root` of a cwd: its orchestrator workspace's main repo, else itself. */
+function rootOf(cwdSql: string): string {
+  return `COALESCE((SELECT w.project_root FROM orchestrator_workspaces w WHERE w.cwd = ${cwdSql}), ${cwdSql})`;
+}
+
 const UPSERT_INDEX_SQL = `INSERT INTO sessions
     (id, source_path, archive_path, file_mtime_ms, file_size,
-     project_path, started_at, last_activity_at)
+     project_path, project_root, started_at, last_activity_at)
   VALUES
     (:id, :source_path, :archive_path, :file_mtime_ms, :file_size,
-     :project_path, :started_at, :last_activity_at)
+     :project_path, ${rootOf(':project_path')}, :started_at, :last_activity_at)
   ON CONFLICT(id) DO UPDATE SET
     source_path      = excluded.source_path,
     archive_path     = excluded.archive_path,
     file_mtime_ms    = excluded.file_mtime_ms,
     file_size        = excluded.file_size,
     project_path     = excluded.project_path,
+    project_root     = excluded.project_root,
     started_at       = excluded.started_at,
     last_activity_at = excluded.last_activity_at`;
 
@@ -96,11 +103,11 @@ export function upsertSessionIndex(db: DatabaseSync, row: SessionIndexRow): void
 
 const UPSERT_SIDECAR_SQL = `INSERT INTO sessions
     (id, source_path, archive_path, file_mtime_ms, file_size,
-     project_path, started_at, last_activity_at,
+     project_path, project_root, started_at, last_activity_at,
      parent_session_id, spawned_by_event_id, agent_type, agent_description, spawn_depth)
   VALUES
     (:id, :source_path, :archive_path, :file_mtime_ms, :file_size,
-     :project_path, :started_at, :last_activity_at,
+     :project_path, ${rootOf(':project_path')}, :started_at, :last_activity_at,
      :parent_session_id, :spawned_by_event_id, :agent_type, :agent_description, :spawn_depth)
   ON CONFLICT(id) DO UPDATE SET
     source_path         = excluded.source_path,
@@ -108,6 +115,7 @@ const UPSERT_SIDECAR_SQL = `INSERT INTO sessions
     file_mtime_ms       = excluded.file_mtime_ms,
     file_size           = excluded.file_size,
     project_path        = excluded.project_path,
+    project_root        = excluded.project_root,
     started_at          = excluded.started_at,
     last_activity_at    = excluded.last_activity_at,
     parent_session_id   = excluded.parent_session_id,
@@ -182,6 +190,7 @@ const POPULATE_FTS_SQL = `INSERT INTO events_fts(rowid, text, input)
 
 const WRITE_HEADER_SQL = `UPDATE sessions SET
     project_path     = COALESCE(:project_path, project_path),
+    project_root     = ${rootOf('COALESCE(:project_path, project_path)')},
     git_branch       = :git_branch,
     model            = :model,
     harness_version  = :harness_version,
@@ -685,4 +694,29 @@ export function setParentSession(db: DatabaseSync, id: string, parent_session_id
 /** Write one `meta` key. The table is a report, never a gate — see `seedMeta`. */
 export function writeMeta(db: DatabaseSync, key: string, value: string): void {
   db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(key, value);
+}
+
+/**
+ * Replace one orchestrator's workspaces and re-root every session, atomically.
+ * Last entry wins on a duplicate `cwd`.
+ */
+export function replaceOrchestratorWorkspaces(
+  db: DatabaseSync,
+  orchestrator: string,
+  rows: readonly PaseoWorkspace[],
+): void {
+  db.exec('SAVEPOINT agent_lens_workspaces');
+  try {
+    db.prepare('DELETE FROM orchestrator_workspaces WHERE orchestrator = ?').run(orchestrator);
+    const insert = db.prepare(
+      'INSERT OR REPLACE INTO orchestrator_workspaces (orchestrator, cwd, project_root) VALUES (?, ?, ?)',
+    );
+    for (const row of rows) insert.run(orchestrator, row.cwd, row.project_root);
+    db.exec(`UPDATE sessions SET project_root = ${rootOf('project_path')}`);
+    db.exec('RELEASE agent_lens_workspaces');
+  } catch (error) {
+    db.exec('ROLLBACK TO agent_lens_workspaces');
+    db.exec('RELEASE agent_lens_workspaces');
+    throw error;
+  }
 }

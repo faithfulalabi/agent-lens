@@ -55,6 +55,8 @@ export interface SessionRow {
   title: string | null;
   preview: string | null;
   project_path: string;
+  /** The main repo when `project_path` is a known orchestrator workspace, else `project_path`. */
+  project_root: string;
   git_branch: string | null;
   model: string | null;
   /** Every model this file used, most API calls first. `<synthetic>` never appears. */
@@ -297,7 +299,7 @@ const SORT_EXPRESSIONS: Readonly<Record<SessionSort, string>> = {
  * The list columns, explicit. Never `SELECT *`: `schema.ts:8-10` records that a
  * silently dropped column is the exact failure this schema has already had.
  */
-const SESSION_LIST_COLUMNS = `id, title, preview, project_path, git_branch, model, models, harness_version,
+const SESSION_LIST_COLUMNS = `id, title, preview, project_path, project_root, git_branch, model, models, harness_version,
      started_at, last_activity_at, turn_count, tool_call_count, error_count,
      tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, est_cost,
      agent_count, sub_tool_call_count, sub_error_count, sub_tokens_in, sub_tokens_out,
@@ -366,7 +368,7 @@ export function buildSessionListSql(query: SessionListQuery): SqlQuery {
   const where: string[] = [TOP_LEVEL_ONLY];
   const params: SqlParam[] = [];
   if (query.project !== undefined) {
-    where.push('project_path = ?');
+    where.push('project_root = ?');
     params.push(query.project);
   }
   if (query.q !== undefined) {
@@ -398,9 +400,9 @@ export function readSessionList(db: DatabaseSync, query: SessionListQuery): Page
 export function buildProjectsSql(): SqlQuery {
   return {
     sql:
-      `SELECT project_path AS path, count(*) AS session_count,` +
+      `SELECT project_root AS path, count(*) AS session_count,` +
       ` max(last_activity_at) AS last_activity_at FROM sessions WHERE ${TOP_LEVEL_ONLY}` +
-      ` GROUP BY project_path ORDER BY last_activity_at DESC, path ASC`,
+      ` GROUP BY project_root ORDER BY last_activity_at DESC, path ASC`,
     params: [],
   };
 }

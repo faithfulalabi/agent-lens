@@ -51,6 +51,7 @@ const EXPECTED_TABLES = [
   'events_fts_docsize',
   'events_fts_idx',
   'meta',
+  'orchestrator_workspaces',
   'sessions',
   // A PLAIN FTS5 table, so a fifth shadow table (`_content`) too.
   'spill_fts',
@@ -92,6 +93,7 @@ const SESSIONS_COLUMNS = [
   'file_mtime_ms',
   'file_size',
   'project_path',
+  'project_root',
   'git_branch',
   'model',
   'models',
@@ -200,6 +202,8 @@ const EVENTS_COLUMNS = [
 
 const META_COLUMNS = ['key', 'value'];
 
+const ORCHESTRATOR_WORKSPACES_COLUMNS = ['orchestrator', 'cwd', 'project_root'];
+
 function objectNames(handle: DatabaseSync, type: 'table' | 'index'): string[] {
   return handle
     .prepare('SELECT name FROM sqlite_master WHERE type = ?')
@@ -248,10 +252,11 @@ describe('the v2 DDL survives the transport', () => {
 
 describe('★ the full column set of every table, as SET EQUALITY', () => {
   it.each([
-    ['sessions', SESSIONS_COLUMNS, 53],
+    ['sessions', SESSIONS_COLUMNS, 54],
     ['turns', TURNS_COLUMNS, 19],
     ['events', EVENTS_COLUMNS, 41],
     ['meta', META_COLUMNS, 2],
+    ['orchestrator_workspaces', ORCHESTRATOR_WORKSPACES_COLUMNS, 3],
     // `PRAGMA table_info` lists an FTS5 table's DECLARED columns.
     ['spill_fts', SPILL_FTS_COLUMNS, 5],
   ])('%s has exactly its declared columns', (table, expected, count) => {
@@ -271,7 +276,7 @@ describe('★ the full column set of every table, as SET EQUALITY', () => {
       eaten.exec(SCHEMA_DDL.replace(/\\\n/g, ''));
 
       const columns = columnNames(eaten, 'sessions');
-      expect(columns).toHaveLength(52);
+      expect(columns).toHaveLength(53);
       expect(columns).not.toContain('file_size');
       expect([...columns].sort()).not.toEqual([...SESSIONS_COLUMNS].sort());
 
@@ -462,6 +467,33 @@ function statementsAt75(): string {
   return bumped + STATEMENTS_ADDED_AT_7_5;
 }
 
+// Version 6: `project_root` on `sessions`, the project index moved onto it, and
+// the `orchestrator_workspaces` table, on the same replace-with-guard terms.
+function statementsAt006(): string {
+  const at005 = statementsAt005();
+  const bumped = at005.replace('PRAGMA user_version = 5;', 'PRAGMA user_version = 6;');
+  expect(bumped).not.toBe(at005);
+  const withRoot = bumped.replace(
+    '  project_path TEXT NOT NULL,\n',
+    '  project_path TEXT NOT NULL,\n  project_root TEXT NOT NULL,\n',
+  );
+  expect(withRoot).not.toBe(bumped);
+  const withIndex = withRoot.replace(
+    'idx_sessions_project ON sessions(project_path,',
+    'idx_sessions_project ON sessions(project_root,',
+  );
+  expect(withIndex).not.toBe(withRoot);
+  const meta = 'CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);\n';
+  const withTable = withIndex.replace(
+    meta,
+    meta +
+      'CREATE TABLE orchestrator_workspaces (\n  orchestrator TEXT NOT NULL,\n' +
+      '  cwd TEXT NOT NULL,\n  project_root TEXT NOT NULL,\n  PRIMARY KEY (orchestrator, cwd)\n);\n',
+  );
+  expect(withTable).not.toBe(withIndex);
+  return withTable;
+}
+
 // Version 5 and `image_count` on `events`, on the same replace-with-guard terms.
 function statementsAt005(): string {
   const at004 = statementsAt004();
@@ -562,13 +594,13 @@ const AUDITED_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> =
 
 describe('the audit changed comments only — the statements did not move, and 7.5 added exactly two', () => {
   it('the DDL, stripped of comments, equals main @ d5c66d1 plus every later statement exactly', () => {
-    expect(withoutComments(SCHEMA_DDL)).toBe(withoutComments(statementsAt005()));
+    expect(withoutComments(SCHEMA_DDL)).toBe(withoutComments(statementsAt006()));
   });
 
   it('the version bump is SCHEMA_VERSION itself, so the two sites cannot drift', () => {
     // A mismatch between the two sites would recreate cache.db on every open.
     expect(SCHEMA_DDL).toContain(`PRAGMA user_version = ${SCHEMA_VERSION};`);
-    expect(SCHEMA_VERSION).toBe(5);
+    expect(SCHEMA_VERSION).toBe(6);
   });
 });
 

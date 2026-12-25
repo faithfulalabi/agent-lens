@@ -211,11 +211,11 @@ describe('Test 14: the anti-pattern control', () => {
   // rows. It passes every naive assertion while never touching the project index.
   const FORBIDDEN_SQL =
     `SELECT id FROM sessions WHERE parent_session_id IS NULL` +
-    ` AND (? IS NULL OR project_path = ?)` +
+    ` AND (? IS NULL OR project_root = ?)` +
     ` ORDER BY last_activity_at DESC, id DESC LIMIT ? OFFSET ?`;
 
   const GOOD_SQL =
-    `SELECT id FROM sessions WHERE parent_session_id IS NULL AND project_path = ?` +
+    `SELECT id FROM sessions WHERE parent_session_id IS NULL AND project_root = ?` +
     ` ORDER BY last_activity_at DESC, id DESC LIMIT ? OFFSET ?`;
 
   it('(a) satisfies the NAIVE plan assertion — which is why Test 7 cannot catch it', () => {
@@ -247,12 +247,12 @@ describe('Test 14: the anti-pattern control', () => {
   it('(c) FAILS Test 13 — it never names idx_sessions_project', () => {
     const plan = planOf({ sql: FORBIDDEN_SQL, params: ['/p', '/p', 2, 0] });
 
-    expect(plan[0]).not.toMatch(/USING INDEX idx_sessions_project/);
+    expect(plan[0]).not.toMatch(/USING (?:COVERING )?INDEX idx_sessions_project/);
     expect(plan[0]).toMatch(/USING INDEX idx_sessions_recent/);
 
     // The correct form, same shape, does name it — so limb (c) is a real contrast.
     expect(planOf({ sql: GOOD_SQL, params: ['/p', 2, 0] })[0]).toMatch(
-      /USING INDEX idx_sessions_project/,
+      /USING (?:COVERING )?INDEX idx_sessions_project/,
     );
   });
 });

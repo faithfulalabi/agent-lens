@@ -13,7 +13,7 @@
 // archive: a bump here makes `openDb` remove the file and re-sweep.
 
 /** Bumping this makes `openDb` remove cache.db and recreate it. */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA_DDL = `-- ~/.agent-lens/cache.db
 --
@@ -37,7 +37,7 @@ export const SCHEMA_DDL = `-- ~/.agent-lens/cache.db
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous  = NORMAL;
 PRAGMA foreign_keys = OFF;    -- projections are dropped wholesale, per session, by hand
-PRAGMA user_version = 5;      -- SCHEMA_VERSION; mismatch => unlink + recreate
+PRAGMA user_version = 6;      -- SCHEMA_VERSION; mismatch => unlink + recreate
 
 -- =====================================================================  sessions
 -- The file index AND the session-list row AND the projection freshness header,
@@ -86,7 +86,10 @@ CREATE TABLE sessions (
   file_mtime_ms         INTEGER NOT NULL,   -- \\
   file_size             INTEGER NOT NULL,   -- / the invalidation key (archive-derived)
 
-  project_path          TEXT NOT NULL,      -- cwd; the list groups and filters on it
+  project_path          TEXT NOT NULL,      -- cwd
+  project_root          TEXT NOT NULL,      -- main repo when cwd is a known orchestrator
+                                            -- workspace, else project_path; the list
+                                            -- groups and filters on it
   git_branch            TEXT,
   model                 TEXT,               -- the model named on the most lines; NOT the last
   models                TEXT NOT NULL DEFAULT '[]', -- own-file distinct models, [[id, calls]], calls DESC,
@@ -155,7 +158,7 @@ CREATE TABLE sessions (
 -- "no tiebreaker for same-millisecond sessions" wart in today's db/reads.ts.
 CREATE INDEX idx_sessions_recent  ON sessions(last_activity_at DESC, id DESC)
   WHERE parent_session_id IS NULL;
-CREATE INDEX idx_sessions_project ON sessions(project_path, last_activity_at DESC, id DESC)
+CREATE INDEX idx_sessions_project ON sessions(project_root, last_activity_at DESC, id DESC)
   WHERE parent_session_id IS NULL;
 CREATE INDEX idx_sessions_parent  ON sessions(parent_session_id)
   WHERE parent_session_id IS NOT NULL;
@@ -320,7 +323,17 @@ CREATE VIRTUAL TABLE events_fts USING fts5(
 
 -- ========================================================================  meta
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
--- seeded: schema_version, projector_version, projects_root, index_built_at
+-- seeded: schema_version, projector_version, projects_root, index_built_at,
+-- paseo_workspaces_stat (the workspaces.json stat stamp the sweep last applied)
+
+-- ====================================================  orchestrator_workspaces
+-- Worktree cwd -> main repo, replaced whole per orchestrator when its file changes.
+CREATE TABLE orchestrator_workspaces (
+  orchestrator  TEXT NOT NULL,
+  cwd           TEXT NOT NULL,
+  project_root  TEXT NOT NULL,
+  PRIMARY KEY (orchestrator, cwd)
+);
 
 -- ===================================================================  spill_fts
 -- Spilled tool-output bodies, which events_fts cannot see (a spill row keeps text

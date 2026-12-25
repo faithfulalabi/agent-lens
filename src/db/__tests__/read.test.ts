@@ -568,7 +568,7 @@ describe('has_more is a LIMIT n+1 probe, never a COUNT(*)', () => {
     {
       fragment: 'buildProjectsSql',
       present: true,
-      why: 'GET /api/projects IS the aggregate the spec specifies (data-model-v2.md:288-290): SELECT project_path, COUNT(*), MAX(last_activity_at) GROUP BY 1. It is not a pagination count.',
+      why: 'GET /api/projects IS the aggregate the spec specifies (data-model-v2.md:288-290): SELECT project_root, COUNT(*), MAX(last_activity_at) GROUP BY 1. It is not a pagination count.',
     },
     {
       fragment: 'countUnprojected',

@@ -13,6 +13,7 @@
       "sealed_at": null,
       "file_size": 243640,
       "project_path": "/home/USER/Desktop/agent-lens/experiments/tracer-bullet/scratch-project",
+      "project_root": "/home/USER/Desktop/agent-lens/experiments/tracer-bullet/scratch-project",
       "git_branch": "main",
       "model": "claude-opus-5",
       "models": "[[\"claude-opus-5\",15]]",
