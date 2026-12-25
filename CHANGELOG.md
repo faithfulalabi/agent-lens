@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.21.0](https://github.com/faithfulalabi/agent-lens/compare/v0.20.3...v0.21.0) (2026-12-25)
+
+
+### Features
+
+* **corpus:** group sessions by main repo from Paseo workspaces ([#199](https://github.com/faithfulalabi/agent-lens/issues/199)) ([9d71a37](https://github.com/faithfulalabi/agent-lens/commit/9d71a3712c35b6288dbf6d618cbdc4549a9ba87a))
+* **ui:** pick sessions by main repo and label worktree rows (Part 2/2) ([#200](https://github.com/faithfulalabi/agent-lens/issues/200)) ([d92dbe8](https://github.com/faithfulalabi/agent-lens/commit/d92dbe817ca6052a701e624924acdc2982cd26bb))
+
 ## [0.20.3](https://github.com/faithfulalabi/agent-lens/compare/v0.20.2...v0.20.3) (2026-12-15)
 
 
