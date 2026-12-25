@@ -55,6 +55,7 @@ export interface SessionListRow {
   title: string | null;
   preview: string | null;
   project_path: string;
+  project_root: string;
   git_branch: string | null;
   model: string | null;
   /** The main session's models, most API calls first. `<synthetic>` never appears. */

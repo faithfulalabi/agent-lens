@@ -208,13 +208,20 @@ function SessionRow({
   const unknownCost = costUnknownLabel(row.est_cost, row.model);
   const model = modelCell(row.models, row.sub_models);
   const hasErrors = row.error_count > 0;
+  const worktree =
+    row.project_path === row.project_root
+      ? ''
+      : [row.project_path.split('/').filter(Boolean).at(-1), row.git_branch]
+          .filter(Boolean)
+          .join(' · ');
 
   return (
     <a
       href={hrefFor({ name: 'session', sessionId: row.id })}
       data-slot="session-row"
       aria-label={
-        `${label}, ${row.project_path}, ${status.label}, ${row.turn_count} turns, ` +
+        `${label}, ${row.project_root}${worktree ? `, worktree ${worktree}` : ''}, ` +
+        `${status.label}, ${row.turn_count} turns, ` +
         `active ${active}${pending ? ', sub-agent totals still being summed' : ''}`
       }
       className={cn(
@@ -228,7 +235,7 @@ function SessionRow({
           className="mt-1.5 block truncate font-mono text-2xs text-muted"
           title={row.project_path}
         >
-          {row.project_path}
+          {worktree || row.project_path}
         </span>
       </span>
       <time

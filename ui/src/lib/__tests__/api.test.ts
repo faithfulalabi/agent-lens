@@ -254,6 +254,7 @@ describe('the API client returns the shared wire shapes', () => {
     title: 'add a span tree',
     preview: 'add a span tree',
     project_path: '/repo',
+    project_root: '/repo',
     git_branch: 'main',
     model: 'claude-sonnet-5',
     models: ['claude-sonnet-5'],
