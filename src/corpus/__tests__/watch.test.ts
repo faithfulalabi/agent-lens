@@ -5,19 +5,29 @@
 // it, and the real-archive arms live in `corpus.test.ts` behind `runIt`.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DatabaseSync } from 'node:sqlite';
 import ts from 'typescript';
 import { createArchiveReader } from '../../archive/read.js';
 import { foldArchive } from '../../db/freshness.js';
+import { readProjects, readSessionList } from '../../db/read.js';
 import { readSidecars } from '../../db/sidecars.js';
 import { recomputeSubagentRollups } from '../../db/write.js';
 import { linkSubagents } from '../../project/subagents.js';
 import { DriftCounter } from '../../transcript/drift.js';
 import {
   countingReader,
+  freezeMtime,
   humanLine,
   jsonl,
   newReaderLog,
@@ -734,5 +744,79 @@ describe('wave 2 drains the spill index at its tail', () => {
     const late = sweep({ wave2DeadlineMs: 10, now: () => (clock += 1000) });
     expect([1, 2, 3].map(() => late.wave2().spills_indexed)).toEqual([1, 1, 0]);
     expect(spillCount()).toEqual({ n: 2 });
+  });
+});
+
+describe('Paseo workspaces fold a worktree under its main repo', () => {
+  const WT = '/Users/dev/wt';
+  const WT_ID = 'cccccccc-3333-4333-8333-cccccccccccc';
+  const CONTROL_ID = 'dddddddd-4444-4444-8444-dddddddddddd';
+
+  function writeSessionAt(id: string, cwd: string, slug: string): void {
+    const records = sessionRecords(
+      `call-${id.slice(0, 4)}`,
+      '2026-08-20T08:00:00.000Z',
+      '2026-08-20T08:05:00.000Z',
+    ).map((line) => ({ ...(line as object), cwd }));
+    writeSession(sandbox, id, records, slug);
+  }
+
+  function writeWorkspaces(entries: unknown): string {
+    const path = join(sandbox.root, 'paseo', 'projects', 'workspaces.json');
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, typeof entries === 'string' ? entries : JSON.stringify(entries));
+    return path;
+  }
+
+  const paseoDir = (): string => join(sandbox.root, 'paseo');
+
+  it('roots the worktree at the main repo, archived and duplicate entries included', () => {
+    writeSessionAt(WT_ID, WT, '-Users-dev-wt');
+    writeSessionAt(CONTROL_ID, '/Users/dev/other', '-Users-dev-other');
+    writeWorkspaces([
+      { cwd: CWD, kind: 'local_checkout', mainRepoRoot: null },
+      { cwd: WT, kind: 'worktree', mainRepoRoot: '/Users/dev/stale', archivedAt: '2026-08-01' },
+      { cwd: WT, kind: 'worktree', mainRepoRoot: CWD, archivedAt: '2026-08-02' },
+    ]);
+
+    expect(() => sweep({ paseoDir: paseoDir() }).tick()).not.toThrow();
+
+    expect(row(WT_ID)).toMatchObject({ project_path: WT, project_root: CWD });
+    expect(row(CONTROL_ID)).toMatchObject({
+      project_path: '/Users/dev/other',
+      project_root: '/Users/dev/other',
+    });
+    const projects = readProjects(db).items.map(({ path, session_count }) => [path, session_count]);
+    expect(Object.fromEntries(projects)).toEqual({ [CWD]: 3, '/Users/dev/other': 1 });
+    const listed = readSessionList(db, { limit: 50, offset: 0, project: CWD }).items;
+    expect(listed.map((entry) => entry.id).sort()).toEqual([OTHER, PARENT, WT_ID].sort());
+  });
+
+  it('re-reads the file only when its stat moves, and falls back on a malformed one', () => {
+    writeSessionAt(WT_ID, WT, '-Users-dev-wt');
+    const T = Date.parse('2026-08-21T00:00:00.000Z');
+    const path = writeWorkspaces([{ cwd: WT, mainRepoRoot: CWD }]);
+    freezeMtime(path, T);
+    const made = sweep({ paseoDir: paseoDir() });
+    made.tick();
+    const stamp = metaValue('paseo_workspaces_stat');
+    expect(row(WT_ID)?.['project_root']).toBe(CWD);
+
+    // Same size, same mtime: indistinguishable by stat, so never re-read.
+    writeWorkspaces([{ cwd: WT, mainRepoRoot: '/Users/dev/main' }]);
+    freezeMtime(path, T);
+    made.tick();
+    made.tick();
+    made.tick();
+    expect(row(WT_ID)?.['project_root']).toBe(CWD);
+    expect(metaValue('paseo_workspaces_stat')).toBe(stamp);
+
+    freezeMtime(path, T + 1000);
+    made.tick();
+    expect(row(WT_ID)?.['project_root']).toBe('/Users/dev/main');
+
+    writeWorkspaces('{not json');
+    expect(() => made.tick()).not.toThrow();
+    expect(row(WT_ID)?.['project_root']).toBe(WT);
   });
 });

@@ -39,6 +39,10 @@ export function resolveTranscriptRoot(root?: string): string {
   return root ?? process.env.AGENT_LENS_TRANSCRIPT_ROOT ?? join(homedir(), '.claude', 'projects');
 }
 
+export function resolvePaseoDir(dir?: string): string {
+  return dir ?? process.env.AGENT_LENS_PASEO_DIR ?? join(homedir(), '.paseo');
+}
+
 /**
  * Must stay `realpathSync`, not `resolve`: on macOS they differ under
  * `os.tmpdir()`. Falls back to a lexical resolve so a vanished file still keys

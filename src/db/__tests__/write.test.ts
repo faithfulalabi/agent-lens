@@ -46,6 +46,7 @@ import {
   projectSession,
   recomputeSessionRollups,
   recomputeSubagentRollups,
+  replaceOrchestratorWorkspaces,
   upsertSessionIndex,
 } from '../write.js';
 import { estimateCost } from '../../shared/pricing.js';
@@ -404,6 +405,7 @@ describe('every NOT NULL column has a stated value, and project_path is READ', (
       'file_size',
       'last_activity_at',
       'project_path',
+      'project_root',
       'source_path',
       'started_at',
     ]);
@@ -429,13 +431,16 @@ describe('every NOT NULL column has a stated value, and project_path is READ', (
     expect(sessionRow(db, id).project_path).toBe('/seeded/by/the/sweep');
   });
 
-  it('a projection that folds a cwd overwrites it', () => {
+  it('a projection that folds a cwd overwrites it, and re-roots it from the folded cwd', () => {
     const db = cache();
+    replaceOrchestratorWorkspaces(db, 'paseo', [{ cwd: CWD, project_root: '/Users/dev/main' }]);
     const { path } = plant('withcwd', simpleSession());
     const id = seedIndexRow(db, path, { project_path: '/seeded/by/the/sweep' });
+    expect(sessionRow(db, id).project_root).toBe('/seeded/by/the/sweep');
 
     project(db, id, path);
     expect(sessionRow(db, id).project_path).toBe(CWD);
+    expect(sessionRow(db, id).project_root).toBe('/Users/dev/main');
   });
 
   it('mutation control: a NULL project_path is refused by the column itself', () => {

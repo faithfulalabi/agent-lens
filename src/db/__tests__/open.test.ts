@@ -74,8 +74,8 @@ function heldBy(pid: number): { pid: number; started_at: number; hostname: strin
 }
 
 const INSERT_SESSION = `INSERT INTO sessions
-  (id, source_path, archive_path, file_mtime_ms, file_size, project_path, started_at, last_activity_at)
-  VALUES (?, '/src.jsonl', '/arch.jsonl', 1, 2, '/proj', '2026-08-14T00:00:00.000Z', '2026-08-14T00:00:00.000Z')`;
+  (id, source_path, archive_path, file_mtime_ms, file_size, project_path, project_root, started_at, last_activity_at)
+  VALUES (?, '/src.jsonl', '/arch.jsonl', 1, 2, '/proj', '/proj', '2026-08-14T00:00:00.000Z', '2026-08-14T00:00:00.000Z')`;
 
 function sessionCount(db: DatabaseSync): number {
   return Number((db.prepare('SELECT count(*) AS n FROM sessions').get() as { n: number }).n);

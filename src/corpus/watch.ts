@@ -33,7 +33,7 @@
 
 import type { DatabaseSync } from 'node:sqlite';
 import { createArchiveReader, type ArchiveReader } from '../archive/read.js';
-import { resolveArchiveRoot, resolveTranscriptRoot } from '../archive/paths.js';
+import { resolveArchiveRoot, resolvePaseoDir, resolveTranscriptRoot } from '../archive/paths.js';
 import { createContentEnv, createContentResolver, createSpillLocator } from '../content/resolve.js';
 import { ensureProjected } from '../db/freshness.js';
 import { readChildSessionIds, readEventArchivePath, readMeta, readTreeRoots } from '../db/read.js';
@@ -42,10 +42,12 @@ import { indexSpills, type SpillIndexEnv } from '../db/spill-index.js';
 import {
   markRollupComplete,
   recomputeSubagentRollups,
+  replaceOrchestratorWorkspaces,
   setParentSession,
   upsertSessionIndex,
   writeMeta,
 } from '../db/write.js';
+import { readWorkspaces, workspacesStamp } from '../paseo/workspaces.js';
 import { createProjectionEnv } from './env.js';
 import { decodeProjectDir, projectSlugOf, rowIdOf, workflowParentOf } from './paths.js';
 import { scanCorpus } from './scan.js';
@@ -160,6 +162,7 @@ export interface SweepOptions {
   db: DatabaseSync;
   dataDir?: string;
   transcriptRoot?: string;
+  paseoDir?: string;
   intervalMs?: number;
   wave2DeadlineMs?: number;
   /** Injected so a test can drive the deadline without sleeping. */
@@ -208,6 +211,7 @@ export function createCorpusSweep(options: SweepOptions): CorpusSweep & { bind()
   const deadlineMs = options.wave2DeadlineMs ?? WAVE2_DEADLINE_MS;
   const archiveRoot = resolveArchiveRoot(options.dataDir);
   const sourceRoot = resolveTranscriptRoot(options.transcriptRoot);
+  const paseoDir = resolvePaseoDir(options.paseoDir);
   const reader = options.reader ?? createArchiveReader();
   const env = createProjectionEnv(reader, { archiveRoot, transcriptRoot: sourceRoot });
   // Never an option: an optional env would turn the spill index off silently.
@@ -264,6 +268,7 @@ export function createCorpusSweep(options: SweepOptions): CorpusSweep & { bind()
       }
     }
 
+    refreshPaseoWorkspaces(db, paseoDir);
     stampIndexMeta(db, sourceRoot, report, now);
   };
 
@@ -361,6 +366,17 @@ export function createCorpusSweep(options: SweepOptions): CorpusSweep & { bind()
     },
   };
   return handle;
+}
+
+/**
+ * Re-read `workspaces.json` only when its stat stamp moved. The stamp is written
+ * last, so a throw part way through makes the next tick retry.
+ */
+function refreshPaseoWorkspaces(db: DatabaseSync, paseoDir: string): void {
+  const stamp = workspacesStamp(paseoDir);
+  if (readMeta(db, 'paseo_workspaces_stat') === stamp) return;
+  replaceOrchestratorWorkspaces(db, 'paseo', readWorkspaces(paseoDir));
+  writeMeta(db, 'paseo_workspaces_stat', stamp);
 }
 
 /**

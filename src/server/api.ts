@@ -382,7 +382,7 @@ export function registerApi(app: Hono, deps: ApiDeps): void {
     });
   });
 
-  // 2. The project list. Grouped on `project_path`, the same column the list
+  // 2. The project list. Grouped on `project_root`, the same column the list
   //    filter matches on, so `?project=` can never name a group the list omits.
   app.get('/api/projects', (c) => c.json(readProjects(db)));
 
