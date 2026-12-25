@@ -322,6 +322,25 @@ describe('no row label renders a harness tag (Test 4)', () => {
     expect(label).not.toContain('task-id');
   });
 
+  it('labels a worktree row by worktree and branch, and a main row by its path', () => {
+    const worktree = { project_path: '/wt/stoic-quail', project_root: '/p/agent-lens' };
+    const links =
+      markupOf([
+        makeSessionRow({ id: 'wt', ...worktree, git_branch: 'feature-x' }),
+        makeSessionRow({ id: 'wt-unprojected', ...worktree, git_branch: null }),
+        makeSessionRow({ id: 'main', project_path: '/p/agent-lens' }),
+      ]).match(/<a\b[^>]*>.*?<\/a>/g) ?? [];
+    expect(links).toHaveLength(3);
+    const labels = links.map((link) => /aria-label="([^"]*)"/.exec(link)?.[1] ?? '');
+
+    expect(links[0]).toContain('stoic-quail · feature-x');
+    expect(labels[0]).toContain('/p/agent-lens, worktree stoic-quail · feature-x');
+    expect(labels[0]).not.toContain('/wt/stoic-quail');
+    expect(links[1]).toContain('>stoic-quail<');
+    expect(links[2]).toContain('>/p/agent-lens<');
+    expect(labels[2]).not.toContain('worktree');
+  });
+
   it('still renders an ordinary prompt as the label', () => {
     expect(markupOf([makeSessionRow({ title: 'ship the projector' })])).toContain(
       'ship the projector',

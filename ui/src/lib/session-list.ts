@@ -270,7 +270,7 @@ function needsProjectProof(
   project: string | undefined,
 ): project is string {
   if (project === undefined || project === '' || !hasMore) return false;
-  return !items.some((row) => row.project_path === project);
+  return !items.some((row) => row.project_root === project);
 }
 
 /* -------------------------------------------------------------- select ---- */
@@ -334,7 +334,7 @@ export function selectRows(data: SessionListData, options: SelectOptions): Sessi
   const narrowed =
     options.project === undefined || options.project === ''
       ? pool
-      : pool.filter((row) => row.project_path === options.project);
+      : pool.filter((row) => row.project_root === options.project);
   const { span } = options;
   const spanned =
     span === undefined
@@ -359,7 +359,7 @@ export function selectRows(data: SessionListData, options: SelectOptions): Sessi
 
 /** Every project present in the page, sorted, for the narrowing control. */
 export function projectsIn(rows: readonly SessionListRow[]): string[] {
-  return [...new Set(rows.map((row) => row.project_path))].sort((a, b) => a.localeCompare(b));
+  return [...new Set(rows.map((row) => row.project_root))].sort((a, b) => a.localeCompare(b));
 }
 
 /**

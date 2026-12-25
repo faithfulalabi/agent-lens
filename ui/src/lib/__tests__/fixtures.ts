@@ -41,6 +41,7 @@ export function makeSessionRow(overrides: Partial<SessionListRow> = {}): Session
     title: 'seed session',
     preview: 'seed session',
     project_path: '/tmp/agent-lens/project-0',
+    project_root: overrides.project_path ?? '/tmp/agent-lens/project-0',
     git_branch: 'main',
     model: 'claude-sonnet-5',
     models: ['claude-sonnet-5'],

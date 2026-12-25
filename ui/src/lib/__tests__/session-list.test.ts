@@ -319,6 +319,19 @@ describe('selectRows narrows and sorts totally (Test 2)', () => {
       direction: 'desc',
     });
     expect(narrowed.map((s) => s.id)).toEqual(['b', 'c']);
+
+    const worktree = makeSessionRow({
+      id: 'w',
+      project_path: '/wt/x',
+      project_root: '/p/one',
+      last_activity_at: '2026-07-29T08:00:00.000Z',
+    });
+    const withWorktree = selectRows(dataOf({ sessions: [...rows, worktree] }), {
+      project: '/p/one',
+      sort: 'last_activity_at',
+      direction: 'desc',
+    });
+    expect(withWorktree.map((s) => s.id)).toEqual(['b', 'c', 'w']);
   });
 
   it('returns everything when no project is chosen', () => {
@@ -442,6 +455,7 @@ describe('projectsIn feeds the narrowing control', () => {
       makeSessionRow({ id: 'a', project_path: '/p/two' }),
       makeSessionRow({ id: 'b', project_path: '/p/one' }),
       makeSessionRow({ id: 'c', project_path: '/p/two' }),
+      makeSessionRow({ id: 'd', project_path: '/wt/x', project_root: '/p/one' }),
     ];
     expect(projectsIn(sessions)).toEqual(['/p/one', '/p/two']);
   });
@@ -551,7 +565,7 @@ describe('emptyStateOf classifies all four states (Test 9)', () => {
 });
 
 describe('no_match_for_project may not state a falsehood (Ruling 3)', () => {
-  const deep = makeSessionRow({ id: 'deep', project_path: '/p/rare' });
+  const deep = makeSessionRow({ id: 'deep', project_path: '/wt/rare-x', project_root: '/p/rare' });
 
   it('re-queries the server with `project` when a TRUNCATED page narrows to zero', async () => {
     // The whole point of the ruling: the client-side pass sees one page, so a
