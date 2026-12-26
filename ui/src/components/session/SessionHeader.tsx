@@ -1,6 +1,6 @@
-import { ChevronLeft, GitBranch, MessageSquare, Search } from 'lucide-react';
+import { ChevronLeft, ChevronRight, GitBranch, MessageSquare, Search } from 'lucide-react';
 
-import type { SessionListRow } from '@/lib/api';
+import type { OrchestratorAgent, SessionDetailHeaderRow, SessionListRow } from '@/lib/api';
 
 import { rowLabel } from '@/lib/session-list';
 import { cn } from '@/lib/utils';
@@ -74,7 +74,7 @@ import { SPAN_VISUALS } from './span-visuals';
  */
 
 export interface SessionHeaderProps {
-  session: SessionListRow & { agent_description?: string };
+  session: SessionListRow & Pick<SessionDetailHeaderRow, 'agent_description' | 'orchestrator'>;
   parentSessionId?: string;
   now: number | Date;
   /** Omit both this and `onViewChange` and no toggle renders at all. */
@@ -96,6 +96,17 @@ export function SessionHeader({
   // Read ONCE, so the spelling and the reason it is absent cannot disagree —
   // and so a `?? 0` reinstated here has exactly one place to hide.
   const cost = session.est_cost;
+  const p = session.orchestrator?.parent;
+  // The null checks only narrow types: `readable === 'yes'` means a sessions row exists.
+  const spawnedBy =
+    !parentSessionId && p?.readable === 'yes' && p.session_id !== null && p.project_path !== null
+      ? {
+          sessionId: p.session_id,
+          label: rowLabel({ title: p.title, preview: p.preview, project_path: p.project_path }),
+        }
+      : null;
+  const backId = parentSessionId ?? spawnedBy?.sessionId;
+  const children = session.orchestrator?.children ?? [];
 
   return (
     <header
@@ -104,16 +115,31 @@ export function SessionHeader({
     >
       <a
         href={
-          parentSessionId
-            ? hrefFor({ name: 'session', sessionId: parentSessionId })
-            : hrefFor({ name: 'sessions' })
+          backId ? hrefFor({ name: 'session', sessionId: backId }) : hrefFor({ name: 'sessions' })
         }
         data-slot="back-to-sessions"
-        aria-label={parentSessionId ? 'Back to parent session' : 'Back to sessions'}
+        aria-label={
+          parentSessionId
+            ? 'Back to parent session'
+            : spawnedBy
+              ? `Spawned by ${spawnedBy.label}`
+              : 'Back to sessions'
+        }
         className="flex shrink-0 items-center gap-1 text-2xs uppercase tracking-widest text-muted transition-colors hover:text-foreground"
       >
         <ChevronLeft size={12} aria-hidden="true" />
-        {parentSessionId ? 'Parent session' : 'Sessions'}
+        {parentSessionId ? (
+          'Parent session'
+        ) : spawnedBy ? (
+          <>
+            Spawned by{' '}
+            <span className="max-w-xs truncate normal-case" title={spawnedBy.label}>
+              {spawnedBy.label}
+            </span>
+          </>
+        ) : (
+          'Sessions'
+        )}
       </a>
 
       <div className="min-w-0 flex-1 basis-60">
@@ -163,7 +189,50 @@ export function SessionHeader({
         cost={formatCost(cost)}
         costUnknown={costUnknownLabel(cost, session.model)}
       />
+
+      {children.length > 0 ? <SpawnedAgents agents={children} /> : null}
     </header>
+  );
+}
+
+const UNREADABLE = {
+  not_yet: 'transcript not readable yet',
+  expired: 'transcript expired before capture',
+} as const;
+
+/** The agents this session launched through Paseo, in the order the server sends. */
+function SpawnedAgents({ agents }: { agents: OrchestratorAgent[] }) {
+  return (
+    <details data-slot="spawned-agents" className="w-full text-xs text-muted">
+      <summary className="flex cursor-pointer items-center gap-2">
+        <ChevronRight size={13} className="disclosure-chevron" aria-hidden="true" />
+        Spawned agents · {agents.length}
+      </summary>
+      <ul className="mt-2 space-y-1 pl-5">
+        {agents.map((a) => {
+          const who = [a.provider, a.model, a.role].filter(Boolean).join(' · ');
+          return (
+            <li key={a.agent_id} className="flex items-center gap-3 font-mono text-2xs">
+              {a.readable === 'yes' && a.session_id !== null ? (
+                <a
+                  href={hrefFor({ name: 'session', sessionId: a.session_id })}
+                  className="text-accent hover:text-accent-hover"
+                >
+                  {who}
+                </a>
+              ) : (
+                <span>{who}</span>
+              )}
+              {a.status ? <span>{a.status}</span> : null}
+              {a.archived_at ? <span className="text-faint">archived</span> : null}
+              {a.readable === 'yes' ? null : (
+                <span className="text-faint">{UNREADABLE[a.readable]}</span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </details>
   );
 }
 

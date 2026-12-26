@@ -207,6 +207,33 @@ export interface SessionDetailHeaderRow extends SessionListRow {
   spawn_depth?: number;
   /** Present exactly when this session is a sidecar. */
   parent_session_id?: string;
+  /** The Paseo agent tree around this session; `null` when no orchestrator launched it. */
+  orchestrator?: OrchestratorDetail | null;
+}
+
+/** One orchestrator agent, mirroring `src/db/read.ts`'s `OrchestratorAgent`. */
+export interface OrchestratorAgent {
+  agent_id: string;
+  session_id: string | null;
+  parent_agent_id: string | null;
+  provider: string;
+  model: string | null;
+  role: string | null;
+  status: string | null;
+  archived_at: string | null;
+  created_at: string;
+  /** Link to `session_id` only when this is `yes`. */
+  readable: 'yes' | 'expired' | 'not_yet';
+  title: string | null;
+  preview: string | null;
+  project_path: string | null;
+}
+
+export interface OrchestratorDetail extends OrchestratorAgent {
+  name: string;
+  parent: OrchestratorAgent | null;
+  /** Sorted by `created_at`, then `agent_id`, on the server. */
+  children: OrchestratorAgent[];
 }
 
 /**

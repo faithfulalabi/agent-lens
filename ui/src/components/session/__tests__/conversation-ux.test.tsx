@@ -5,6 +5,7 @@ import { makeEventRow, makeSessionRow } from '@/lib/__tests__/fixtures';
 import { ThreadView } from '../ThreadView';
 import { MessageContent } from '../MessageContent';
 import { SessionHeader } from '../SessionHeader';
+import type { OrchestratorAgent, OrchestratorDetail } from '@/lib/api';
 
 const startedAt = '2026-09-12T10:00:00Z';
 
@@ -112,6 +113,110 @@ describe('progressive disclosure', () => {
     expect(markup).toContain('Back to parent session');
     expect(markup).toContain('href="/session/root-session"');
   });
+
+  it('lists spawned agents in wire order and links only readable ones', () => {
+    const markup = renderToStaticMarkup(
+      <SessionHeader
+        session={{
+          ...makeSessionRow(),
+          orchestrator: orchestrator({
+            children: [
+              agent({
+                agent_id: 'a1',
+                session_id: 'child-1',
+                model: 'claude-sonnet-5',
+                role: null,
+                status: 'idle',
+              }),
+              agent({
+                agent_id: 'b2',
+                provider: 'antigravity',
+                model: 'gemini-4-neon-high',
+                role: 'critic',
+                status: 'closed',
+                archived_at: '2026-12-01T00:00:00Z',
+                session_id: 'plugin:{"version":1,"data":{"sessionId":"3043426f"}}',
+                project_path: null,
+                readable: 'not_yet',
+              }),
+              agent({
+                agent_id: 'c3',
+                session_id: '9f1e2d3c-0000-4000-8000-000000000000',
+                status: null,
+                project_path: null,
+                readable: 'expired',
+              }),
+            ],
+          }),
+        }}
+        now={0}
+      />,
+    );
+    expect(markup).toContain('data-slot="spawned-agents"');
+    expect(markup).toContain('Spawned agents · 3');
+    const items = markup.match(/<li\b[^>]*>.*?<\/li>/g) ?? [];
+    expect(items).toHaveLength(3);
+    const [a, b, c] = items as [string, string, string];
+    expect(a).toContain('href="/session/child-1"');
+    expect(a).toContain('claude · claude-sonnet-5');
+    expect(a).toContain('idle');
+    expect(a).not.toContain('archived');
+    expect(b).toContain('antigravity · gemini-4-neon-high · critic');
+    expect(b).toContain('closed');
+    expect(b).toContain('archived');
+    expect(b).toContain('transcript not readable yet');
+    expect(b).not.toContain('href');
+    expect(c).toContain('transcript expired before capture');
+    expect(c).not.toContain('href');
+    expect(c).not.toMatch(/<span[^>]*><\/span>/);
+  });
+
+  it('links a Paseo child back to its parent and falls back to sessions', () => {
+    const header = (parent: OrchestratorAgent | null) =>
+      renderToStaticMarkup(
+        <SessionHeader
+          session={{ ...makeSessionRow(), orchestrator: orchestrator({ parent }) }}
+          now={0}
+        />,
+      );
+    const parent = agent({
+      agent_id: 'p',
+      session_id: 'parent-1',
+      title: '<command-name>x',
+      preview: 'Plan the release',
+    });
+
+    const spawned = header(parent);
+    expect(spawned).toContain('href="/session/parent-1"');
+    expect(spawned).toContain('aria-label="Spawned by Plan the release"');
+    expect(spawned).toContain('data-slot="back-to-sessions"');
+    expect(spawned).not.toContain('Parent session');
+    expect(spawned).not.toContain('spawned-agents');
+
+    expect(header({ ...parent, title: null, preview: null })).toContain(
+      'aria-label="Spawned by /Users/dev/mosaic"',
+    );
+
+    for (const unreadable of [
+      agent({
+        session_id: '9f1e2d3c-0000-4000-8000-000000000000',
+        project_path: null,
+        readable: 'expired',
+      }),
+      agent({ session_id: null, project_path: null, readable: 'not_yet' }),
+    ]) {
+      const markup = header(unreadable);
+      expect(markup).toContain('aria-label="Back to sessions"');
+      expect(markup).toContain('href="/"');
+      expect(markup).not.toContain('Spawned by');
+    }
+
+    expect(
+      renderToStaticMarkup(
+        <SessionHeader session={{ ...makeSessionRow(), orchestrator: null }} now={0} />,
+      ),
+    ).toBe(renderToStaticMarkup(<SessionHeader session={makeSessionRow()} now={0} />));
+  });
 });
 
 it('uses the recorded subagent description instead of a directory fallback', () => {
@@ -158,3 +263,32 @@ describe('safe transcript Markdown', () => {
     expect(markup).toContain('rel="noopener noreferrer"');
   });
 });
+
+function agent(overrides: Partial<OrchestratorAgent> = {}): OrchestratorAgent {
+  return {
+    agent_id: 'agent-1',
+    session_id: 'session-1',
+    parent_agent_id: null,
+    provider: 'claude',
+    model: null,
+    role: null,
+    status: null,
+    archived_at: null,
+    created_at: '2026-12-01T00:00:00Z',
+    readable: 'yes',
+    title: null,
+    preview: null,
+    project_path: '/Users/dev/mosaic',
+    ...overrides,
+  };
+}
+
+function orchestrator(overrides: Partial<OrchestratorDetail> = {}): OrchestratorDetail {
+  return {
+    ...agent({ agent_id: 'self' }),
+    name: 'paseo',
+    parent: null,
+    children: [],
+    ...overrides,
+  };
+}
