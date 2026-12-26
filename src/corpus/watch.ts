@@ -42,11 +42,13 @@ import { indexSpills, type SpillIndexEnv } from '../db/spill-index.js';
 import {
   markRollupComplete,
   recomputeSubagentRollups,
+  replaceOrchestratorAgents,
   replaceOrchestratorWorkspaces,
   setParentSession,
   upsertSessionIndex,
   writeMeta,
 } from '../db/write.js';
+import { agentsStamp, readAgents } from '../paseo/agents.js';
 import { readWorkspaces, workspacesStamp } from '../paseo/workspaces.js';
 import { createProjectionEnv } from './env.js';
 import { decodeProjectDir, projectSlugOf, rowIdOf, workflowParentOf } from './paths.js';
@@ -269,6 +271,7 @@ export function createCorpusSweep(options: SweepOptions): CorpusSweep & { bind()
     }
 
     refreshPaseoWorkspaces(db, paseoDir);
+    refreshPaseoAgents(db, paseoDir);
     stampIndexMeta(db, sourceRoot, report, now);
   };
 
@@ -377,6 +380,16 @@ function refreshPaseoWorkspaces(db: DatabaseSync, paseoDir: string): void {
   if (readMeta(db, 'paseo_workspaces_stat') === stamp) return;
   replaceOrchestratorWorkspaces(db, 'paseo', readWorkspaces(paseoDir));
   writeMeta(db, 'paseo_workspaces_stat', stamp);
+}
+
+/** The same gate over the agent records. The skip count is what `/api/drift` reports. */
+function refreshPaseoAgents(db: DatabaseSync, paseoDir: string): void {
+  const stamp = agentsStamp(paseoDir);
+  if (readMeta(db, 'paseo_agents_stat') === stamp) return;
+  const { agents, skipped } = readAgents(paseoDir);
+  replaceOrchestratorAgents(db, 'paseo', agents);
+  writeMeta(db, 'paseo_agents_skipped', String(skipped));
+  writeMeta(db, 'paseo_agents_stat', stamp);
 }
 
 /**

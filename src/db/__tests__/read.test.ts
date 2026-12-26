@@ -22,6 +22,7 @@ import {
   readEventPage,
   readEventsByIds,
   readRunningEventIds,
+  readOrchestrator,
   readProjects,
   readSessionHeader,
   readSessionList,
@@ -31,6 +32,8 @@ import {
   type SessionRow,
 } from '../read.js';
 import { aggregateDrift } from '../../server/drift-report.js';
+import type { PaseoAgent } from '../../paseo/agents.js';
+import { replaceOrchestratorAgents } from '../write.js';
 import { DriftCounter } from '../../transcript/drift.js';
 import { classifyLine } from '../../transcript/line.js';
 import { PROJECTOR_VERSION } from '../../transcript/version.js';
@@ -1049,5 +1052,60 @@ describe('has_drift is raised by structural drift and never by a silent bucket a
     for (const session of drifting) {
       expect(listedDrift(session.id), session.id).toBe(hasStructuralDrift(session.counts));
     }
+  });
+});
+
+describe('readOrchestrator builds the spawn tree from agent records', () => {
+  const P = 'p0000000-1111-4111-8111-000000000001';
+  const C1 = 'c1000000-1111-4111-8111-000000000002';
+
+  function agent(agent_id: string, overrides: Partial<PaseoAgent> = {}): PaseoAgent {
+    return {
+      agent_id,
+      session_id: null,
+      provider: 'claude',
+      model: null,
+      role: null,
+      status: 'closed',
+      archived_at: null,
+      parent_agent_id: 'A',
+      created_at: '2026-08-20T08:00:00.000Z',
+      ...overrides,
+    };
+  }
+
+  beforeEach(() => {
+    seedSessionRow(db, { id: P, title: 'the parent', project_path: '/w/parent' });
+    seedSessionRow(db, { id: C1 });
+  });
+
+  it('orders children, marks readability and names the parent; a duplicate key never throws', () => {
+    const rows = [
+      agent('A', { session_id: P, parent_agent_id: null }),
+      agent('B1', { session_id: C1, created_at: '2026-08-20T08:03:00.000Z', role: 'critic' }),
+      agent('B2', { session_id: 'gone', created_at: '2026-08-20T08:01:00.000Z' }),
+      agent('B3', {
+        provider: 'antigravity',
+        session_id: 'plugin:opaque',
+        created_at: '2026-08-20T08:02:00.000Z',
+      }),
+      agent('B1', { session_id: C1, created_at: '2026-08-20T08:03:00.000Z', role: 'reviewer' }),
+    ];
+    expect(() => replaceOrchestratorAgents(db, 'paseo', rows)).not.toThrow();
+
+    const root = readOrchestrator(db, P);
+    expect(root).toMatchObject({ name: 'paseo', agent_id: 'A', parent: null, readable: 'yes' });
+    expect(root?.children.map((child) => child.agent_id)).toEqual(['B2', 'B3', 'B1']);
+    expect(root?.children.map((child) => child.readable)).toEqual(['expired', 'not_yet', 'yes']);
+    expect(root?.children[2]?.role).toBe('reviewer');
+
+    expect(readOrchestrator(db, C1)?.parent).toMatchObject({
+      agent_id: 'A',
+      session_id: P,
+      title: 'the parent',
+      preview: `preview of ${P}`,
+      project_path: '/w/parent',
+    });
+    expect(readOrchestrator(db, 'no-record')).toBeNull();
   });
 });

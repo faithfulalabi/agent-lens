@@ -28,6 +28,7 @@ import type { DriftCounter } from '../transcript/drift.js';
 import type { ParsedLine } from '../transcript/line.js';
 import { resolvePersistedOutput, type ResolveEnv, type SpillState } from '../transcript/spill.js';
 import { PROJECTOR_VERSION } from '../transcript/version.js';
+import type { PaseoAgent } from '../paseo/agents.js';
 import type { PaseoWorkspace } from '../paseo/workspaces.js';
 import { estimateCost } from '../shared/pricing.js';
 import { SYNTHETIC_MODEL } from '../shared/model-id.js';
@@ -717,6 +718,32 @@ export function replaceOrchestratorWorkspaces(
   } catch (error) {
     db.exec('ROLLBACK TO agent_lens_workspaces');
     db.exec('RELEASE agent_lens_workspaces');
+    throw error;
+  }
+}
+
+/** Replace one orchestrator's agent records, atomically. Last row wins on a duplicate id. */
+export function replaceOrchestratorAgents(
+  db: DatabaseSync,
+  orchestrator: string,
+  rows: readonly PaseoAgent[],
+): void {
+  db.exec('SAVEPOINT agent_lens_agents');
+  try {
+    db.prepare('DELETE FROM orchestrator_agents WHERE orchestrator = ?').run(orchestrator);
+    const insert = db.prepare(
+      `INSERT OR REPLACE INTO orchestrator_agents
+         (orchestrator, agent_id, session_id, provider, model, role, status,
+          archived_at, parent_agent_id, created_at)
+       VALUES
+         (:orchestrator, :agent_id, :session_id, :provider, :model, :role, :status,
+          :archived_at, :parent_agent_id, :created_at)`,
+    );
+    for (const row of rows) insert.run({ orchestrator, ...row });
+    db.exec('RELEASE agent_lens_agents');
+  } catch (error) {
+    db.exec('ROLLBACK TO agent_lens_agents');
+    db.exec('RELEASE agent_lens_agents');
     throw error;
   }
 }

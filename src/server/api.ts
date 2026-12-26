@@ -26,6 +26,7 @@ import {
   readEventPage,
   readHealthCounts,
   readMeta,
+  readOrchestrator,
   readProjects,
   readSessionHeader,
   readSessionList,
@@ -411,6 +412,7 @@ export function registerApi(app: Hono, deps: ApiDeps): void {
         ...header,
         live: isLive(header.last_activity_at, Date.now()),
         projection: toDetailProjection(header, gate.outcome),
+        orchestrator: readOrchestrator(db, id),
       },
       turns: readTurns(db, id),
       events: events.items,
@@ -572,6 +574,9 @@ export function registerApi(app: Hono, deps: ApiDeps): void {
       projector_version: readMeta(db, 'projector_version') ?? null,
       schema_version: readMeta(db, 'schema_version') ?? null,
       ...aggregateDrift(readDriftRows(db)),
+      orchestrator: {
+        paseo: { skipped_agents: Number(readMeta(db, 'paseo_agents_skipped') ?? 0) },
+      },
     }),
   );
 

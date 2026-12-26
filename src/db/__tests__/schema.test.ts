@@ -51,6 +51,7 @@ const EXPECTED_TABLES = [
   'events_fts_docsize',
   'events_fts_idx',
   'meta',
+  'orchestrator_agents',
   'orchestrator_workspaces',
   'sessions',
   // A PLAIN FTS5 table, so a fifth shadow table (`_content`) too.
@@ -204,6 +205,19 @@ const META_COLUMNS = ['key', 'value'];
 
 const ORCHESTRATOR_WORKSPACES_COLUMNS = ['orchestrator', 'cwd', 'project_root'];
 
+const ORCHESTRATOR_AGENTS_COLUMNS = [
+  'orchestrator',
+  'agent_id',
+  'session_id',
+  'provider',
+  'model',
+  'role',
+  'status',
+  'archived_at',
+  'parent_agent_id',
+  'created_at',
+];
+
 function objectNames(handle: DatabaseSync, type: 'table' | 'index'): string[] {
   return handle
     .prepare('SELECT name FROM sqlite_master WHERE type = ?')
@@ -257,6 +271,7 @@ describe('★ the full column set of every table, as SET EQUALITY', () => {
     ['events', EVENTS_COLUMNS, 41],
     ['meta', META_COLUMNS, 2],
     ['orchestrator_workspaces', ORCHESTRATOR_WORKSPACES_COLUMNS, 3],
+    ['orchestrator_agents', ORCHESTRATOR_AGENTS_COLUMNS, 10],
     // `PRAGMA table_info` lists an FTS5 table's DECLARED columns.
     ['spill_fts', SPILL_FTS_COLUMNS, 5],
   ])('%s has exactly its declared columns', (table, expected, count) => {
@@ -467,6 +482,25 @@ function statementsAt75(): string {
   return bumped + STATEMENTS_ADDED_AT_7_5;
 }
 
+// Version 7: the `orchestrator_agents` table, on the same replace-with-guard terms.
+function statementsAt007(): string {
+  const at006 = statementsAt006();
+  const bumped = at006.replace('PRAGMA user_version = 6;', 'PRAGMA user_version = 7;');
+  expect(bumped).not.toBe(at006);
+  const workspaces = '  PRIMARY KEY (orchestrator, cwd)\n);\n';
+  const withTable = bumped.replace(
+    workspaces,
+    workspaces +
+      'CREATE TABLE orchestrator_agents (\n  orchestrator TEXT NOT NULL,\n' +
+      '  agent_id TEXT NOT NULL,\n  session_id TEXT,\n  provider TEXT NOT NULL,\n' +
+      '  model TEXT,\n  role TEXT,\n  status TEXT,\n  archived_at TEXT,\n' +
+      '  parent_agent_id TEXT,\n  created_at TEXT NOT NULL,\n' +
+      '  PRIMARY KEY (orchestrator, agent_id)\n);\n',
+  );
+  expect(withTable).not.toBe(bumped);
+  return withTable;
+}
+
 // Version 6: `project_root` on `sessions`, the project index moved onto it, and
 // the `orchestrator_workspaces` table, on the same replace-with-guard terms.
 function statementsAt006(): string {
@@ -594,13 +628,13 @@ const AUDITED_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> =
 
 describe('the audit changed comments only — the statements did not move, and 7.5 added exactly two', () => {
   it('the DDL, stripped of comments, equals main @ d5c66d1 plus every later statement exactly', () => {
-    expect(withoutComments(SCHEMA_DDL)).toBe(withoutComments(statementsAt006()));
+    expect(withoutComments(SCHEMA_DDL)).toBe(withoutComments(statementsAt007()));
   });
 
   it('the version bump is SCHEMA_VERSION itself, so the two sites cannot drift', () => {
     // A mismatch between the two sites would recreate cache.db on every open.
     expect(SCHEMA_DDL).toContain(`PRAGMA user_version = ${SCHEMA_VERSION};`);
-    expect(SCHEMA_VERSION).toBe(6);
+    expect(SCHEMA_VERSION).toBe(7);
   });
 });
 

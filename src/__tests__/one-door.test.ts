@@ -62,6 +62,9 @@ import { fileURLToPath } from 'node:url';
 
 const SRC_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
+/** Each external format's one reader. Paseo records spell their own `sessionId`. */
+const FORMAT_DOORS = ['transcript/', 'paseo/'];
+
 /** The door. Ten identifier-shaped names anchored; `message.content` literal. */
 const TERMS = [
   'sessionId',
@@ -697,7 +700,7 @@ function sourceFiles(): string[] {
     .filter((name) => name.endsWith('.ts') && !name.endsWith('.d.ts'))
     .map((name) => name.split('\\').join('/'))
     .filter((name) => !name.includes('one-door') && !name.includes('projector-version'))
-    .filter((name) => !name.startsWith('transcript/'))
+    .filter((name) => !FORMAT_DOORS.some((door) => name.startsWith(door)))
     .sort();
 }
 
@@ -766,12 +769,12 @@ function unreviewed(
 }
 
 describe('RFC §7 — harness fields are read behind the one door', () => {
-  it('finds no unreviewed harness read outside src/transcript/', () => {
+  it('finds no unreviewed harness read outside the format doors', () => {
     const { unexpected, staleSuppressions } = unreviewed();
 
     expect(
       unexpected,
-      'harness-supplied name(s) read outside src/transcript/. Two legal responses: move the ' +
+      'harness-supplied name(s) read outside the format doors. Two legal responses: move the ' +
         'read into src/transcript/, or add a reviewed SUPPRESSIONS entry with a written reason. ' +
         'The file:line:term printed above is PROSE, not the key — the key is <file>#<term>#<ordinal> ' +
         'and the entry must also store the trimmed line.',
@@ -847,15 +850,17 @@ describe('the door reds when the property it protects is broken', () => {
     }
   });
 
-  it('src/transcript/ is exempt, and one directory up is not', () => {
+  it('src/transcript/ and src/paseo/ are exempt, and one directory up is not', () => {
     // The exemption is by directory, so the same text reds outside it.
     const text = 'const id = sessionId;\n';
     expect(unreviewed(scanFile('db/elsewhere.ts', text)).unexpected).toHaveLength(1);
 
     expect(sourceFiles().filter((file) => file.startsWith('transcript/'))).toEqual([]);
+    expect(sourceFiles().filter((file) => file.startsWith('paseo/'))).toEqual([]);
 
     // …and the exemption removes REAL matches rather than being vacuous.
     expect(scanFile('transcript/accessors.ts').length).toBeGreaterThan(0);
+    expect(scanFile('paseo/agents.ts').length).toBeGreaterThan(0);
   });
 
   it('test files are IN scope, and only the two guards excuse themselves', () => {
