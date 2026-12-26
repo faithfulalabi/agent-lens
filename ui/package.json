@@ -10,11 +10,11 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@radix-ui/react-context-menu": "^2.3.7",
-    "@radix-ui/react-tabs": "^1.1.21",
-    "@tanstack/react-virtual": "^3.14.9",
+    "@radix-ui/react-context-menu": "^2.5.1",
+    "@radix-ui/react-tabs": "^1.2.6",
+    "@tanstack/react-virtual": "^3.15.4",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.27.0",
+    "lucide-react": "^1.94.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
