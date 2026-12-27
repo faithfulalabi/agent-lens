@@ -13,7 +13,7 @@
 // archive: a bump here makes `openDb` remove the file and re-sweep.
 
 /** Bumping this makes `openDb` remove cache.db and recreate it. */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const SCHEMA_DDL = `-- ~/.agent-lens/cache.db
 --
@@ -37,7 +37,7 @@ export const SCHEMA_DDL = `-- ~/.agent-lens/cache.db
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous  = NORMAL;
 PRAGMA foreign_keys = OFF;    -- projections are dropped wholesale, per session, by hand
-PRAGMA user_version = 6;      -- SCHEMA_VERSION; mismatch => unlink + recreate
+PRAGMA user_version = 7;      -- SCHEMA_VERSION; mismatch => unlink + recreate
 
 -- =====================================================================  sessions
 -- The file index AND the session-list row AND the projection freshness header,
@@ -324,7 +324,8 @@ CREATE VIRTUAL TABLE events_fts USING fts5(
 -- ========================================================================  meta
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 -- seeded: schema_version, projector_version, projects_root, index_built_at,
--- paseo_workspaces_stat (the workspaces.json stat stamp the sweep last applied)
+-- paseo_workspaces_stat (the workspaces.json stat stamp the sweep last applied),
+-- paseo_agents_stat (the agent records' stat hash), paseo_agents_skipped (malformed count)
 
 -- ====================================================  orchestrator_workspaces
 -- Worktree cwd -> main repo, replaced whole per orchestrator when its file changes.
@@ -333,6 +334,23 @@ CREATE TABLE orchestrator_workspaces (
   cwd           TEXT NOT NULL,
   project_root  TEXT NOT NULL,
   PRIMARY KEY (orchestrator, cwd)
+);
+
+-- ======================================================  orchestrator_agents
+-- One row per orchestrator agent record, replaced whole when any record changes.
+-- session_id is the provider's raw id; it joins sessions.id only for readable providers.
+CREATE TABLE orchestrator_agents (
+  orchestrator     TEXT NOT NULL,
+  agent_id         TEXT NOT NULL,
+  session_id       TEXT,
+  provider         TEXT NOT NULL,
+  model            TEXT,
+  role             TEXT,
+  status           TEXT,
+  archived_at      TEXT,
+  parent_agent_id  TEXT,
+  created_at       TEXT NOT NULL,
+  PRIMARY KEY (orchestrator, agent_id)
 );
 
 -- ===================================================================  spill_fts

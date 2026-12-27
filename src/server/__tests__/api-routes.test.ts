@@ -24,7 +24,7 @@ import {
 } from '../../content/resolve.js';
 import { createProjectionEnv } from '../../corpus/env.js';
 import { foldArchive } from '../../db/freshness.js';
-import { projectSession } from '../../db/write.js';
+import { projectSession, replaceOrchestratorAgents, writeMeta } from '../../db/write.js';
 import {
   SESSION_ID,
   fileEnv,
@@ -51,6 +51,7 @@ import {
   readEventArchivePath,
   readEventContentRow,
   type EventRow,
+  type OrchestratorDetail,
   type ProjectSummary,
   type SearchHit,
   type SessionDetailHeader,
@@ -78,7 +79,7 @@ const PAGE_KEYS = ['items', 'limit', 'offset', 'has_more'];
 type ListedRow = SessionRow & { live: boolean };
 
 interface DetailBody {
-  session: SessionDetailHeader & { live: boolean };
+  session: SessionDetailHeader & { live: boolean; orchestrator: OrchestratorDetail | null };
   turns: TurnRow[];
   events: EventRow[];
   next_seq: number;
@@ -130,6 +131,7 @@ interface HealthBody {
 type DriftBody = DriftReport & {
   projector_version: string | null;
   schema_version: string | null;
+  orchestrator: { paseo: { skipped_agents: number } };
 };
 
 function keysOf(value: unknown): string[] {
@@ -318,8 +320,9 @@ describe('3. GET /api/sessions/:id (spec:294-331)', () => {
     expect(status).toBe(200);
     expectKeys(body, ['session', 'turns', 'events', 'next_seq', 'has_more', 'fingerprint']);
     // A top-level session carries none of the four sidecar keys.
-    expectKeys(body.session, [...SESSION_ROW_KEYS, 'cwd', 'projection']);
+    expectKeys(body.session, [...SESSION_ROW_KEYS, 'cwd', 'projection', 'orchestrator']);
     expect(body.session.cwd).toBe(body.session.project_path);
+    expect(body.session.orchestrator).toBeNull();
     expectKeys(body.session.projection, ['state', 'projector_version', 'projected_at', 'drift']);
     expectKeys(body.session.projection.drift, [
       'unknown_line_types',
@@ -337,6 +340,46 @@ describe('3. GET /api/sessions/:id (spec:294-331)', () => {
     expect(body.fingerprint).toMatch(/^\d+:\d+:\d+$/);
     expect(typeof body.next_seq).toBe('number');
     expect(typeof body.has_more).toBe('boolean');
+  });
+
+  it('carries the Paseo agent behind the session, its parent and its children', async () => {
+    const AGENT_KEYS = [
+      'agent_id',
+      'session_id',
+      'parent_agent_id',
+      'provider',
+      'model',
+      'role',
+      'status',
+      'archived_at',
+      'created_at',
+      'readable',
+      'title',
+      'preview',
+      'project_path',
+    ];
+    const base = {
+      model: null,
+      role: null,
+      status: 'closed',
+      archived_at: null,
+      created_at: '2026-08-14T09:00:00.000Z',
+    };
+    replaceOrchestratorAgents(db, 'paseo', [
+      { ...base, agent_id: 'R', session_id: SESSION_ID, provider: 'claude', parent_agent_id: 'P0' },
+      { ...base, agent_id: 'P0', session_id: null, provider: 'claude', parent_agent_id: null },
+      { ...base, agent_id: 'K', session_id: null, provider: 'codex', parent_agent_id: 'R' },
+    ]);
+
+    const { body } = await getJson<DetailBody>(`/api/sessions/${SESSION_ID}`);
+    const orchestrator = body.session.orchestrator!;
+    expectKeys(orchestrator, [...AGENT_KEYS, 'name', 'parent', 'children']);
+    expectKeys(orchestrator.parent, AGENT_KEYS);
+    expectKeys(orchestrator.children[0], AGENT_KEYS);
+    expect(orchestrator).toMatchObject({ agent_id: 'R', name: 'paseo', readable: 'yes' });
+    expect(orchestrator.parent).toMatchObject({ agent_id: 'P0', readable: 'expired' });
+    expect(orchestrator.children).toHaveLength(1);
+    expect(orchestrator.children[0]).toMatchObject({ agent_id: 'K', readable: 'not_yet' });
   });
 
   it('pages events by from_seq and 404s an unindexed id', async () => {
@@ -791,7 +834,13 @@ describe('9. GET /api/drift (spec:382-392)', () => {
       'unjoined_tool_uses',
       'unresolved_spills',
       'sessions_with_drift',
+      'orchestrator',
     ]);
+    expect(body.orchestrator).toEqual({ paseo: { skipped_agents: 0 } });
+    writeMeta(db, 'paseo_agents_skipped', '2');
+    expect((await getJson<DriftBody>('/api/drift')).body.orchestrator).toEqual({
+      paseo: { skipped_agents: 2 },
+    });
 
     // The CENSUS: both projected rows, clean and drifting. `SEEDED` defaults to
     // `2.1.212`/`ready`; the third seeded row goes through `upsertSessionIndex`,

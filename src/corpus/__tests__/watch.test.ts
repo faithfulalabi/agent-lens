@@ -820,3 +820,56 @@ describe('Paseo workspaces fold a worktree under its main repo', () => {
     expect(row(WT_ID)?.['project_root']).toBe(WT);
   });
 });
+
+describe('Paseo agent records are stat-gated like workspaces.json', () => {
+  const paseoDir = (): string => join(sandbox.root, 'paseo');
+
+  function writeAgent(name: string, body: unknown): string {
+    const path = join(paseoDir(), 'agents', '-w-proj', name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, typeof body === 'string' ? body : JSON.stringify(body));
+    return path;
+  }
+
+  const record = (role: string): object => ({
+    id: 'agent-1',
+    provider: 'codex',
+    createdAt: '2026-08-21T00:00:00.000Z',
+    labels: { role },
+  });
+
+  const roleOf = (): unknown =>
+    (
+      db.prepare("SELECT role FROM orchestrator_agents WHERE agent_id = 'agent-1'").get() as
+        { role: unknown } | undefined
+    )?.role;
+
+  it('re-reads only when a stat moves, and skips and counts a malformed record', () => {
+    const T = Date.parse('2026-08-21T00:00:00.000Z');
+    const path = writeAgent('agent-1.json', record('critic'));
+    freezeMtime(path, T);
+    const made = sweep({ paseoDir: paseoDir() });
+    made.tick();
+    const stamp = metaValue('paseo_agents_stat');
+    expect(roleOf()).toBe('critic');
+    expect(metaValue('paseo_agents_skipped')).toBe('0');
+
+    // Same size, same mtime: indistinguishable by stat, so never re-read.
+    writeAgent('agent-1.json', record('review'));
+    freezeMtime(path, T);
+    made.tick();
+    made.tick();
+    made.tick();
+    expect(roleOf()).toBe('critic');
+    expect(metaValue('paseo_agents_stat')).toBe(stamp);
+
+    freezeMtime(path, T + 1000);
+    made.tick();
+    expect(roleOf()).toBe('review');
+
+    writeAgent('broken.json', '{not json');
+    expect(() => made.tick()).not.toThrow();
+    expect(roleOf()).toBe('review');
+    expect(metaValue('paseo_agents_skipped')).toBe('1');
+  });
+});

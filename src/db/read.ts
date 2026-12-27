@@ -478,6 +478,65 @@ export function readSessionHeader(db: DatabaseSync, id: string): SessionDetailHe
   return row === undefined ? undefined : toDetailHeader(row);
 }
 
+// --- Orchestrator agents ---------------------------------------------------
+
+/** One orchestrator agent, with its session's label fields when one is indexed. */
+export interface OrchestratorAgent {
+  agent_id: string;
+  session_id: string | null;
+  parent_agent_id: string | null;
+  provider: string;
+  model: string | null;
+  role: string | null;
+  status: string | null;
+  archived_at: string | null;
+  created_at: string;
+  /** `yes` = a session exists; `expired` = a Claude agent without one; else `not_yet`. */
+  readable: 'yes' | 'expired' | 'not_yet';
+  title: string | null;
+  preview: string | null;
+  project_path: string | null;
+}
+
+export type OrchestratorDetail = OrchestratorAgent & {
+  name: string;
+  parent: OrchestratorAgent | null;
+  children: OrchestratorAgent[];
+};
+
+const AGENT_COLUMNS = `a.agent_id, a.session_id, a.parent_agent_id, a.provider, a.model, a.role,
+     a.status, a.archived_at, a.created_at, s.title, s.preview, s.project_path,
+     CASE WHEN s.id IS NOT NULL THEN 'yes' WHEN a.provider = 'claude' THEN 'expired'
+          ELSE 'not_yet' END AS readable`;
+
+const AGENT_JOIN = 'orchestrator_agents a LEFT JOIN sessions s ON s.id = a.session_id';
+
+/** The agent record behind session `id`, its parent and its children. `null` if none. */
+export function readOrchestrator(db: DatabaseSync, id: string): OrchestratorDetail | null {
+  const self = db
+    .prepare(
+      `SELECT a.orchestrator AS name, ${AGENT_COLUMNS} FROM ${AGENT_JOIN}
+       WHERE a.session_id = ? ORDER BY a.created_at DESC, a.agent_id LIMIT 1`,
+    )
+    .get(id) as unknown as (OrchestratorAgent & { name: string }) | undefined;
+  if (self === undefined) return null;
+  const parent =
+    self.parent_agent_id === null
+      ? undefined
+      : (db
+          .prepare(
+            `SELECT ${AGENT_COLUMNS} FROM ${AGENT_JOIN} WHERE a.orchestrator = ? AND a.agent_id = ?`,
+          )
+          .get(self.name, self.parent_agent_id) as unknown as OrchestratorAgent | undefined);
+  const children = db
+    .prepare(
+      `SELECT ${AGENT_COLUMNS} FROM ${AGENT_JOIN} WHERE a.orchestrator = ? AND a.parent_agent_id = ?
+       ORDER BY a.created_at, a.agent_id`,
+    )
+    .all(self.name, self.agent_id) as unknown as OrchestratorAgent[];
+  return { ...self, parent: parent ?? null, children };
+}
+
 // --- Turns -----------------------------------------------------------------
 
 const TURN_COLUMNS = `id, seq, kind, parent_event_id, title, started_at, ended_at, duration_ms, duration_source,
