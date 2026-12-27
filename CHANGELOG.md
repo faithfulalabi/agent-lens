@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.22.0](https://github.com/faithfulalabi/agent-lens/compare/v0.21.0...v0.22.0) (2026-12-27)
+
+
+### Features
+
+* **api:** carry Paseo agent identity on session detail (Part 1/2) ([#204](https://github.com/faithfulalabi/agent-lens/issues/204)) ([ac34ba8](https://github.com/faithfulalabi/agent-lens/commit/ac34ba8f4f1cfa0e3032f6b1ea310bc0a239e632))
+* **ui:** show spawned agents and a spawned-by back link (Part 2/2) ([#205](https://github.com/faithfulalabi/agent-lens/issues/205)) ([0c1711d](https://github.com/faithfulalabi/agent-lens/commit/0c1711ddf89b0b211c34b6f8a558c538ae019666))
+
 ## [0.21.0](https://github.com/faithfulalabi/agent-lens/compare/v0.20.3...v0.21.0) (2026-12-25)
 
 
