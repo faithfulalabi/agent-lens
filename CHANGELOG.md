@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.0](https://github.com/faithfulalabi/agent-lens/compare/v0.22.0...v0.23.0) (2026-12-27)
+
+
+### Features
+
+* **archive:** mirror Codex rollouts into archive-codex ([#213](https://github.com/faithfulalabi/agent-lens/issues/213)) ([370b694](https://github.com/faithfulalabi/agent-lens/commit/370b6944bf723497c75a547a295d04e0f2bb0204))
+
 ## [0.22.0](https://github.com/faithfulalabi/agent-lens/compare/v0.21.0...v0.22.0) (2026-12-27)
 
 
