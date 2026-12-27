@@ -373,7 +373,7 @@ export function projectsIn(rows: readonly SessionListRow[]): string[] {
  * reader of harness vocabulary outside `src/transcript/`, which RFC §7 forbids;
  * the SHAPE of the value is enough and stays true when the tag names change.
  */
-export function rowLabel(row: SessionListRow): string {
+export function rowLabel(row: Pick<SessionListRow, 'title' | 'preview' | 'project_path'>): string {
   for (const candidate of [row.title, row.preview]) {
     const text = candidate?.trim() ?? '';
     if (text !== '' && !text.startsWith('<')) return text;
