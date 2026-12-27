@@ -39,6 +39,7 @@ import {
   snapshotTree,
   snapshotTreeSafe,
   sourcePath,
+  writeRollout,
   writeSource,
   type Sandbox,
 } from './fixtures.js';
@@ -965,3 +966,70 @@ function transitiveRelativeImports(entry: string, seen = new Set<string>()): Set
   }
   return seen;
 }
+
+describe('the archive never writes to the Codex root', () => {
+  const rollout = (dir: string, n: number) =>
+    `${dir}/rollout-2026-12-20T10-00-00-0199cccc-0000-7000-8000-00000000000${n}.jsonl`;
+
+  it('leaves every Codex and Claude source entry identical across present, moved, expired and diverged', () => {
+    const s = sb();
+    writeSource(s, SESSION, jsonLines(4));
+    writeRollout(s, rollout('sessions/2026/12/20', 1), jsonLines(3));
+    writeRollout(s, rollout('sessions/2026/12/20', 2), jsonLines(3, 100));
+    writeRollout(s, rollout('sessions/2026/12/20', 3), jsonLines(3, 200));
+    writeRollout(s, rollout('sessions/2026/12/20', 4), jsonLines(3, 300));
+    const run = () =>
+      archiveOnce({ dataDir: s.dataDir, transcriptRoot: s.sourceRoot, codexDir: s.codexRoot });
+    run();
+
+    writeRollout(s, rollout('sessions/2026/12/20', 1), jsonLines(5)); // -> present, appended
+    writeRollout(s, rollout('archived_sessions', 2), jsonLines(3, 100)); // -> moved
+    rmSync(join(s.codexRoot, rollout('sessions/2026/12/20', 2)));
+    rmSync(join(s.codexRoot, rollout('sessions/2026/12/20', 3))); // -> expired
+    writeRollout(s, rollout('sessions/2026/12/20', 4), jsonLines(4, 900)); // -> diverged
+
+    const codexBefore = snapshotTree(s.codexRoot);
+    const claudeBefore = snapshotTree(s.sourceRoot);
+    const result = run();
+
+    expect(result.errors).toEqual([]);
+    expect(result.codex.files.map((f) => f.source_state).sort()).toEqual([
+      'diverged',
+      'expired',
+      'present',
+      'present',
+    ]);
+    expect(result.codex.bytesCopied).toBeGreaterThan(0);
+    for (const [root, before] of [
+      [s.codexRoot, codexBefore],
+      [s.sourceRoot, claudeBefore],
+    ] as const) {
+      const after = snapshotTree(root);
+      expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+      for (const [rel, entry] of before) expect(after.get(rel), rel).toEqual(entry);
+    }
+  });
+
+  it('refuses a <dataDir> inside the Codex root before creating anything', () => {
+    const s = sb();
+    writeSource(s, SESSION, jsonLines(4));
+    writeRollout(s, rollout('sessions/2026/12/20', 1), jsonLines(3));
+    const inside = join(s.codexRoot, 'lens-data');
+
+    const before = snapshotTree(s.codexRoot);
+    const result = archiveOnce({
+      dataDir: inside,
+      transcriptRoot: s.sourceRoot,
+      codexDir: s.codexRoot,
+    });
+    const after = snapshotTree(s.codexRoot);
+
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]?.message).toMatch(/refusing to write inside the Codex root/);
+    expect(result.lock.state).toBe('not-attempted');
+    expect(result.bytesCopied).toBe(0);
+    expect(existsSync(inside)).toBe(false);
+    expect([...after.keys()].sort()).toEqual([...before.keys()].sort());
+    for (const [rel, entry] of before) expect(after.get(rel), rel).toEqual(entry);
+  });
+});

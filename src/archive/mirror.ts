@@ -14,19 +14,22 @@ import {
   type BigIntStats,
 } from 'node:fs';
 import { dirname } from 'node:path';
-import { discover, type DiscoveredEntry } from './discover.js';
+import { discover, discoverCodex, type DiscoveredEntry } from './discover.js';
 import { acquireLock, type Lock, type LockIdentity, type LockState } from './lock.js';
 import { appendArchiveLog, type ArchiveLogRecord, type DivergedLogEntry } from './log.js';
 import { sealArchiveFile } from './seal.js';
 import {
   assertNotUnderRoot,
   canonicalizeTranscriptPath,
+  CODEX_ROOT_LABEL,
   ensureDir,
   ensureDirUnder,
   realpathDeepest,
   refuseSymlinkedLeaf,
   resolveArchiveLogPath,
   resolveArchiveRoot,
+  resolveCodexArchiveRoot,
+  resolveCodexDir,
   resolveDataDir,
   resolveTranscriptRoot,
   statSafe,
@@ -104,11 +107,14 @@ export interface ArchiveResult {
    * file sealed on an earlier pass — and `isQuiet` needs the difference.
    */
   sealed: string[];
+  /** Codex rollouts, counted apart so the Claude totals above keep their meaning. */
+  codex: Pick<ArchiveResult, 'files' | 'filesSeen' | 'bytesCopied'>;
 }
 
 export interface ArchiveOptions {
   dataDir?: string;
   transcriptRoot?: string;
+  codexDir?: string;
   /** Opt-in full-file prefix compare. Reads the whole corpus, so not for the cron. */
   verify?: boolean;
   lockIdentity?: LockIdentity;
@@ -333,12 +339,15 @@ export interface MirrorContext {
   bytesRead: number;
   /** Logical archive paths sealed during this pass, in visit order. */
   sealed: string[];
+  /** False for Codex: Paseo moves rollouts between dirs, so a missing source may come back. */
+  seal: boolean;
 }
 
 export function createMirrorContext(params: {
   archiveRoot: string;
   verify?: boolean;
   statFile?: (path: string) => BigIntStats | undefined;
+  seal?: boolean;
 }): MirrorContext {
   return {
     archiveRoot: params.archiveRoot,
@@ -347,6 +356,7 @@ export function createMirrorContext(params: {
     statFile: params.statFile ?? statSafeBig,
     bytesRead: 0,
     sealed: [],
+    seal: params.seal ?? true,
   };
 }
 
@@ -362,6 +372,7 @@ function expire(
 ): ArchiveFileState {
   const expired: ArchiveFileState = { ...base, source_state: 'expired' };
   if (
+    !ctx.seal ||
     !shouldSeal({
       sourceState: 'expired',
       alreadySealed: entry.sealed,
@@ -533,25 +544,42 @@ export function mirrorFile(entry: DiscoveredEntry, ctx: MirrorContext): ArchiveF
  * exposes none: every `fs` call re-resolves its path. A limitation of this
  * runtime, not work anyone can file a follow-up for.
  */
-function ensureContainedArchiveRoot(dataDir: string, sourceRoot: string): string {
+function ensureContainedArchiveRoot(
+  dataDir: string,
+  sourceRoot: string,
+  codexRoot: string,
+): { archiveRoot: string; codexArchiveRoot: string } {
   const resolvedDataDir = realpathDeepest(dataDir);
-  assertNotUnderRoot(resolvedDataDir, sourceRoot, TRANSCRIPT_ROOT_LABEL);
   const root = resolveArchiveRoot(resolvedDataDir);
-  assertNotUnderRoot(root, sourceRoot, TRANSCRIPT_ROOT_LABEL);
+  // `archive-codex/` is only checked here, never created: its first write does that.
+  const codexArchiveRoot = resolveCodexArchiveRoot(resolvedDataDir);
+  const corpora: [string, string][] = [
+    [sourceRoot, TRANSCRIPT_ROOT_LABEL],
+    [codexRoot, CODEX_ROOT_LABEL],
+  ];
+  for (const [corpus, label] of corpora) {
+    for (const path of [resolvedDataDir, root, codexArchiveRoot]) {
+      assertNotUnderRoot(path, corpus, label);
+    }
+  }
   ensureDir(root);
-  assertNotUnderRoot(root, sourceRoot, TRANSCRIPT_ROOT_LABEL);
-  return root;
+  for (const [corpus, label] of corpora) assertNotUnderRoot(root, corpus, label);
+  return { archiveRoot: root, codexArchiveRoot: realpathDeepest(codexArchiveRoot) };
 }
 
 /** One pass. Copies zero bytes when the lock cannot be acquired (see `lock.ts`). */
 export function archiveOnce(options: ArchiveOptions = {}): ArchiveResult {
   const sourceRoot = canonicalizeTranscriptPath(resolveTranscriptRoot(options.transcriptRoot));
+  const codexRoot = canonicalizeTranscriptPath(resolveCodexDir(options.codexDir));
   const dataDir = resolveDataDir(options.dataDir);
 
   let archiveRoot: string;
+  let codexArchiveRoot: string;
   let lock: Lock;
   try {
-    archiveRoot = canonicalizeTranscriptPath(ensureContainedArchiveRoot(dataDir, sourceRoot));
+    const roots = ensureContainedArchiveRoot(dataDir, sourceRoot, codexRoot);
+    archiveRoot = canonicalizeTranscriptPath(roots.archiveRoot);
+    codexArchiveRoot = roots.codexArchiveRoot;
     // Inside this `try` because `acquireLock` asserts the lock path too, and that
     // guard has to run BEFORE the lock is taken — a lock claimed against a path
     // nothing has cleared yet is the ordering the hole above exploited.
@@ -576,6 +604,7 @@ export function archiveOnce(options: ArchiveOptions = {}): ArchiveResult {
       archiveRoot: resolveArchiveRoot(dataDir),
       logged: false,
       sealed: [],
+      codex: { files: [], filesSeen: 0, bytesCopied: 0 },
     };
   }
 
@@ -590,6 +619,7 @@ export function archiveOnce(options: ArchiveOptions = {}): ArchiveResult {
     archiveRoot,
     logged: false,
     sealed: [],
+    codex: { files: [], filesSeen: 0, bytesCopied: 0 },
   };
 
   const diverged: DivergedLogEntry[] = [];
@@ -597,46 +627,70 @@ export function archiveOnce(options: ArchiveOptions = {}): ArchiveResult {
 
   try {
     if (lock.state.state !== 'held') {
-      const entries = discover(sourceRoot, archiveRoot);
-      result.filesSeen = entries.length;
-      const ctx = createMirrorContext({ archiveRoot, verify: options.verify });
-      for (const entry of entries) {
-        try {
-          const state = mirrorFile(entry, ctx);
-          result.files.push(state);
-          result.bytesCopied += state.bytes_copied;
-          if (state.source_state === 'diverged') {
-            diverged.push({
-              source_path: state.source_path,
-              reason: state.reason ?? 'shrink',
-              archive_size: state.archive_size,
-              source_size: state.source_size,
-            });
-          }
-          // Only the within-pass race is "newly": found by the walk, lost by the stat.
-          if (state.source_state === 'expired' && entry.presence !== 'archive-only') {
-            newlyExpired.push(state.source_path);
-          }
-        } catch (error) {
-          // One unreadable file must not stop the rest of the pass.
-          //
-          // The pass's SINGLE classification point. An errno naming the source
-          // path is a source-side failure — a transcript this pass could not
-          // read, which is a coverage gap rather than a damaged archive.
-          // Everything else reached here from the archive write path, including
-          // the kernel's ENOENT out of `mkdirSync` inside `ensureDir` on a
-          // dangling symlinked ancestor, which passes through no containment
-          // guard at all and so cannot be recognised by its error class.
-          // Defaulting to `archive` is the fail-safe direction: a failure a
-          // later change routes through here is treated as the more serious
-          // class until someone classifies it deliberately.
-          const origin: ArchiveErrorOrigin =
-            (error as NodeJS.ErrnoException).path === entry.sourcePath ? 'source' : 'archive';
-          result.errors.push({ path: entry.sourcePath, message: String(error), origin });
-        }
+      const runs: {
+        entries: DiscoveredEntry[];
+        ctx: MirrorContext;
+        out: ArchiveResult['codex'];
+      }[] = [
+        {
+          entries: discover(sourceRoot, archiveRoot),
+          ctx: createMirrorContext({ archiveRoot, verify: options.verify }),
+          out: result,
+        },
+      ];
+      const codexEntries = discoverCodex(codexRoot, codexArchiveRoot);
+      // No context, so no 1 MiB buffer, on a machine without Codex.
+      if (codexEntries.length > 0) {
+        runs.push({
+          entries: codexEntries,
+          ctx: createMirrorContext({
+            archiveRoot: codexArchiveRoot,
+            verify: options.verify,
+            seal: false,
+          }),
+          out: result.codex,
+        });
       }
-      result.bytesRead = ctx.bytesRead;
-      result.sealed = ctx.sealed;
+      for (const { entries, ctx, out } of runs) {
+        out.filesSeen = entries.length;
+        for (const entry of entries) {
+          try {
+            const state = mirrorFile(entry, ctx);
+            out.files.push(state);
+            out.bytesCopied += state.bytes_copied;
+            if (state.source_state === 'diverged') {
+              diverged.push({
+                source_path: state.source_path,
+                reason: state.reason ?? 'shrink',
+                archive_size: state.archive_size,
+                source_size: state.source_size,
+              });
+            }
+            // Only the within-pass race is "newly": found by the walk, lost by the stat.
+            if (state.source_state === 'expired' && entry.presence !== 'archive-only') {
+              newlyExpired.push(state.source_path);
+            }
+          } catch (error) {
+            // One unreadable file must not stop the rest of the pass.
+            //
+            // The pass's SINGLE classification point. An errno naming the source
+            // path is a source-side failure — a transcript this pass could not
+            // read, which is a coverage gap rather than a damaged archive.
+            // Everything else reached here from the archive write path, including
+            // the kernel's ENOENT out of `mkdirSync` inside `ensureDir` on a
+            // dangling symlinked ancestor, which passes through no containment
+            // guard at all and so cannot be recognised by its error class.
+            // Defaulting to `archive` is the fail-safe direction: a failure a
+            // later change routes through here is treated as the more serious
+            // class until someone classifies it deliberately.
+            const origin: ArchiveErrorOrigin =
+              (error as NodeJS.ErrnoException).path === entry.sourcePath ? 'source' : 'archive';
+            result.errors.push({ path: entry.sourcePath, message: String(error), origin });
+          }
+        }
+        result.bytesRead += ctx.bytesRead;
+        result.sealed.push(...ctx.sealed);
+      }
     }
   } finally {
     lock.release();
@@ -644,8 +698,8 @@ export function archiveOnce(options: ArchiveOptions = {}): ArchiveResult {
 
   const record: ArchiveLogRecord = {
     ts: new Date().toISOString(),
-    files_seen: result.filesSeen,
-    bytes_copied: result.bytesCopied,
+    files_seen: result.filesSeen + result.codex.filesSeen,
+    bytes_copied: result.bytesCopied + result.codex.bytesCopied,
     lock: result.lock,
     diverged,
     newly_expired: newlyExpired,

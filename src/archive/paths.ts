@@ -29,6 +29,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 const { O_APPEND, O_CREAT, O_NOFOLLOW, O_WRONLY } = constants;
 
 const ARCHIVE_DIR = 'archive';
+const CODEX_ARCHIVE_DIR = 'archive-codex';
 const LOGS_DIR = 'logs';
 
 export function resolveDataDir(dir?: string): string {
@@ -41,6 +42,13 @@ export function resolveTranscriptRoot(root?: string): string {
 
 export function resolvePaseoDir(dir?: string): string {
   return dir ?? process.env.AGENT_LENS_PASEO_DIR ?? join(homedir(), '.paseo');
+}
+
+/** `||` on `CODEX_HOME`: an empty value would resolve to the cwd and refuse the pass. */
+export function resolveCodexDir(dir?: string): string {
+  return (
+    dir ?? process.env.AGENT_LENS_CODEX_DIR ?? (process.env.CODEX_HOME || join(homedir(), '.codex'))
+  );
 }
 
 /**
@@ -83,6 +91,10 @@ export function realpathDeepest(path: string): string {
 
 export function resolveArchiveRoot(dataDir?: string): string {
   return join(resolveDataDir(dataDir), ARCHIVE_DIR);
+}
+
+export function resolveCodexArchiveRoot(dataDir?: string): string {
+  return join(resolveDataDir(dataDir), CODEX_ARCHIVE_DIR);
 }
 
 export function resolveArchiveLogPath(dataDir?: string): string {
@@ -156,10 +168,11 @@ function isUnder(path: string, root: string): boolean {
 }
 
 // The roots the guards below anchor on, named once so the messages are too.
-// Only the two an outside module names are exported.
+// Only the ones an outside module names are exported.
 const ARCHIVE_ROOT_LABEL = 'the archive root';
 export const DATA_DIR_LABEL = 'the data dir';
 export const TRANSCRIPT_ROOT_LABEL = 'the transcript root';
+export const CODEX_ROOT_LABEL = 'the Codex root';
 
 /**
  * Containment guard for every archive write. Canonicalizes BOTH sides rather

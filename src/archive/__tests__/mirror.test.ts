@@ -7,16 +7,17 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   truncateSync,
   writeFileSync,
   type BigIntStats,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { archiveOnce, createMirrorContext, mirrorFile } from '../mirror.js';
 import { createArchiveReader } from '../read.js';
-import { discover } from '../discover.js';
+import { discover, discoverCodex } from '../discover.js';
 import { canonicalizeTranscriptPath } from '../paths.js';
 import {
   archivePath,
@@ -27,15 +28,17 @@ import {
   snapshotTree,
   sourcePath,
   writeArchive,
+  writeRollout,
   writeSource,
   type Sandbox,
   type TreeEntry,
 } from './fixtures.js';
 import { useSandbox } from './use-sandbox.js';
+import { formatSummary } from '../../cli/commands/archive.js';
 
 const sb = useSandbox();
 
-function pass(extra: { verify?: boolean } = {}) {
+function pass(extra: { verify?: boolean; codexDir?: string } = {}) {
   const s = sb();
   return archiveOnce({ dataDir: s.dataDir, transcriptRoot: s.sourceRoot, ...extra });
 }
@@ -515,3 +518,117 @@ describe('--verify catches what the per-pass probe cannot (Test 24)', () => {
 function rmSourceTree(s: Sandbox, rel: string): void {
   rmSync(sourcePath(s, rel));
 }
+
+describe('Codex rollouts mirror into archive-codex/, one file per thread', () => {
+  const THREAD_A = '0199aaaa-0000-7000-8000-00000000000a';
+  const THREAD_B = '0199bbbb-0000-7000-8000-00000000000b';
+  const LIVE_A = `sessions/2026/12/20/rollout-2026-12-20T10-00-00-${THREAD_A}.jsonl`;
+  const MOVED_A = `archived_sessions/rollout-2026-12-20T10-00-00-${THREAD_A}.jsonl`;
+  const MOVED_B = `archived_sessions/rollout-2026-12-21T09-30-00-${THREAD_B}.jsonl`;
+
+  const codexArchive = (s: Sandbox) => join(s.dataDir, 'archive-codex');
+  const codexArchived = (s: Sandbox, threadId: string) =>
+    join(codexArchive(s), `${threadId}.jsonl`);
+  const codexPass = () => pass({ codexDir: sb().codexRoot });
+
+  function expectOneQuietHotFile(result: ReturnType<typeof pass>): void {
+    expect(readdirSync(codexArchive(sb()))).toEqual([`${THREAD_A}.jsonl`]);
+    expect(result.codex.files.map((f) => [f.source_state, f.archive_state])).toEqual([
+      ['present', 'hot'],
+    ]);
+  }
+
+  it('mirrors both dirs byte-identically and counts them apart from Claude', () => {
+    const s = sb();
+    writeSource(s, SESSION, jsonLines(2));
+    const a = writeRollout(s, LIVE_A, jsonLines(3));
+    const b = writeRollout(s, MOVED_B, jsonLines(4, 100));
+
+    const result = codexPass();
+
+    expect(result.errors).toEqual([]);
+    expect(bytesEqual(a, codexArchived(s, THREAD_A))).toBe(true);
+    expect(bytesEqual(b, codexArchived(s, THREAD_B))).toBe(true);
+    expect(result.codex.filesSeen).toBe(2);
+    expect(result.filesSeen).toBe(1);
+    expect(result.bytesCopied).toBe(jsonLines(2).length);
+    expect(formatSummary(result).split('\n')[1]).toBe(
+      `  codex: 2 files, ${jsonLines(3).length + jsonLines(4, 100).length} bytes copied`,
+    );
+  });
+
+  it('stays one file, extended, across sessions/ -> archived_sessions/ -> sessions/ and an append', () => {
+    const s = sb();
+    writeRollout(s, LIVE_A, jsonLines(3));
+    expectOneQuietHotFile(codexPass());
+
+    mkdirSync(dirname(join(s.codexRoot, MOVED_A)), { recursive: true });
+    renameSync(join(s.codexRoot, LIVE_A), join(s.codexRoot, MOVED_A));
+    expect(discoverCodex(s.codexRoot, codexArchive(s)).map((e) => e.presence)).toEqual(['both']);
+    const moved = codexPass();
+    expectOneQuietHotFile(moved);
+    expect(moved.codex.bytesCopied).toBe(0);
+
+    renameSync(join(s.codexRoot, MOVED_A), join(s.codexRoot, LIVE_A));
+    writeFileSync(join(s.codexRoot, LIVE_A), jsonLines(3) + jsonLines(2, 50));
+    const appended = codexPass();
+    expectOneQuietHotFile(appended);
+    expect(appended.codex.bytesCopied).toBe(jsonLines(2, 50).length);
+    expect(bytesEqual(join(s.codexRoot, LIVE_A), codexArchived(s, THREAD_A))).toBe(true);
+  });
+
+  it.each([
+    ['archived_sessions/', LIVE_A, MOVED_A],
+    ['sessions/', MOVED_A, LIVE_A],
+  ])('takes the larger copy when both dirs hold the thread (larger in %s)', (_, small, big) => {
+    const s = sb();
+    writeRollout(s, small, jsonLines(3));
+    const larger = writeRollout(s, big, jsonLines(3) + jsonLines(2, 50));
+
+    const result = codexPass();
+
+    expect(result.codex.files).toHaveLength(1);
+    expect(result.codex.files[0]!.source_path).toBe(larger);
+    expect(result.codex.files[0]!.source_state).toBe('present');
+    expect(bytesEqual(larger, codexArchived(s, THREAD_A))).toBe(true);
+  });
+
+  it('expires a deleted source without sealing it, then resumes when it reappears', () => {
+    const s = sb();
+    const source = writeRollout(s, LIVE_A, jsonLines(3));
+    codexPass();
+
+    rmSync(source);
+    const gone = codexPass();
+    expect(gone.codex.files.map((f) => [f.source_state, f.archive_state])).toEqual([
+      ['expired', 'hot'],
+    ]);
+    expect(gone.sealed).toEqual([]);
+    expect(readdirSync(codexArchive(s))).toEqual([`${THREAD_A}.jsonl`]);
+
+    writeRollout(s, MOVED_A, jsonLines(3) + jsonLines(2, 50));
+    const back = codexPass();
+    expect(back.codex.files[0]!.source_state).toBe('present');
+    expect(back.codex.bytesCopied).toBe(jsonLines(2, 50).length);
+    expect(bytesEqual(join(s.codexRoot, MOVED_A), codexArchived(s, THREAD_A))).toBe(true);
+  });
+
+  it('marks a head mismatch diverged and writes nothing', () => {
+    const s = sb();
+    const source = writeRollout(s, LIVE_A, jsonLines(3));
+    codexPass();
+    const before = readBytes(codexArchived(s, THREAD_A));
+
+    writeFileSync(source, jsonLines(5, 900));
+    const result = codexPass();
+
+    expect(result.codex.files[0]!.source_state).toBe('diverged');
+    expect(result.codex.files[0]!.reason).toBe('head');
+    expect(readBytes(codexArchived(s, THREAD_A)).equals(before)).toBe(true);
+    const lines = readFileSync(join(s.dataDir, 'logs', 'archive.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean);
+    const record = JSON.parse(lines.at(-1)!) as { diverged: { source_path: string }[] };
+    expect(record.diverged.map((d) => d.source_path)).toEqual([source]);
+  });
+});

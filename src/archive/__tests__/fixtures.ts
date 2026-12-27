@@ -31,6 +31,8 @@ export interface Sandbox {
   sourceRoot: string;
   dataDir: string;
   archiveRoot: string;
+  /** Not created on disk: `writeRollout` makes it on first use. */
+  codexRoot: string;
 }
 
 /** A hermetic sandbox. `realpathSync` because macOS tmp is `/var` -> `/private/var`. */
@@ -39,7 +41,13 @@ export function makeSandbox(): Sandbox {
   const sourceRoot = join(root, 'projects');
   const dataDir = join(root, 'data');
   mkdirSync(sourceRoot, { recursive: true });
-  return { root, sourceRoot, dataDir, archiveRoot: join(dataDir, 'archive') };
+  return {
+    root,
+    sourceRoot,
+    dataDir,
+    archiveRoot: join(dataDir, 'archive'),
+    codexRoot: join(root, 'codex'),
+  };
 }
 
 export function cleanup(sandbox: Sandbox): void {
@@ -48,6 +56,14 @@ export function cleanup(sandbox: Sandbox): void {
 
 export function writeSource(sandbox: Sandbox, rel: string, content: string | Buffer): string {
   const path = join(sandbox.sourceRoot, rel);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content);
+  return path;
+}
+
+/** `rel` is under the Codex root, e.g. `sessions/2026/12/20/rollout-….jsonl`. */
+export function writeRollout(sandbox: Sandbox, rel: string, content: string | Buffer): string {
+  const path = join(sandbox.codexRoot, rel);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
   return path;

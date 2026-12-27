@@ -30,7 +30,11 @@ import {
 } from '../../corpus/__tests__/fixtures.js';
 import { openDb } from '../../db/open.js';
 import { EXIT_INCOMPLETE, EXIT_OK } from '../commands/archive.js';
-import { COVERAGE_GAP_STATEMENT, DURABILITY_STATEMENT } from '../commands/doctor.js';
+import {
+  CODEX_NOT_COVERED_STATEMENT,
+  COVERAGE_GAP_STATEMENT,
+  DURABILITY_STATEMENT,
+} from '../commands/doctor.js';
 import {
   formatPruneConfirm,
   parsePruneArgs,
@@ -105,6 +109,7 @@ describe('14 + 15 — the confirm text, in full', () => {
     // imports them, so retyping either sentence inside prune.ts reds this.
     expect(text).toContain(DURABILITY_STATEMENT);
     expect(text).toContain(COVERAGE_GAP_STATEMENT);
+    expect(text).toContain(CODEX_NOT_COVERED_STATEMENT);
     // …and they really are the sentences, not two empty strings.
     expect(text).toContain('rm -rf ~/.agent-lens/archive loses data permanently');
     expect(text).toContain('a gap in uptime is a gap in the record');

@@ -124,6 +124,7 @@ function resultWith(
     archiveRoot: '/data/archive',
     logged: true,
     sealed: [],
+    codex: { files: [], filesSeen: 0, bytesCopied: 0 },
     ...overrides,
   };
 }
@@ -229,6 +230,14 @@ describe('formatSummary names the error count in its leader (AC — the non-pagi
   it('still prints one detail line per error underneath', () => {
     const summary = formatSummary(resultWith([err('archive', '/b')]));
     expect(summary.split('\n')[1]).toBe('  error  /b: Error: archive failed');
+  });
+
+  it('counts Codex rollouts on their own line, under an unchanged leader', () => {
+    const summary = formatSummary(
+      resultWith([], { codex: { files: [], filesSeen: 2, bytesCopied: 40 } }),
+    ).split('\n');
+    expect(summary[0]).toBe('agent-lens archive: 1 files, 8 bytes copied');
+    expect(summary[1]).toBe('  codex: 2 files, 40 bytes copied');
   });
 });
 
