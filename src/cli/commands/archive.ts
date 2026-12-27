@@ -61,8 +61,9 @@ export function parseStringFlag(args: string[], name: string): string | undefine
 }
 
 export function formatSummary(result: ArchiveResult): string {
-  const diverged = result.files.filter((f) => f.source_state === 'diverged');
-  const expired = result.files.filter((f) => f.source_state === 'expired');
+  const allFiles = [...result.files, ...result.codex.files];
+  const diverged = allFiles.filter((f) => f.source_state === 'diverged');
+  const expired = allFiles.filter((f) => f.source_state === 'expired');
   const leader =
     result.lock.state === 'held'
       ? `another pass holds the lock (pid ${result.lock.holder_pid ?? '?'}) — copied nothing`
@@ -74,6 +75,11 @@ export function formatSummary(result: ArchiveResult): string {
   const count = result.errors.length;
   const errorSuffix = count === 0 ? '' : `, ${count} error${count === 1 ? '' : 's'}`;
   const lines = [`agent-lens archive: ${leader}${errorSuffix}`];
+  if (result.codex.filesSeen > 0) {
+    lines.push(
+      `  codex: ${result.codex.filesSeen} files, ${result.codex.bytesCopied} bytes copied`,
+    );
+  }
   if (result.lock.state === 'reclaimed') {
     lines.push(`  reclaimed a stale lock (${result.lock.reclaim_reason})`);
   }

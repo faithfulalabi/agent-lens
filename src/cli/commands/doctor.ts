@@ -38,6 +38,9 @@ export const COVERAGE_GAP_STATEMENT =
 export const DURABILITY_STATEMENT =
   'rm cache.db loses nothing. rm -rf ~/.agent-lens/archive loses data permanently.';
 
+export const CODEX_NOT_COVERED_STATEMENT =
+  '<dataDir>/archive-codex/ (Codex rollouts) is not covered by doctor or prune.';
+
 function listCapped(items: string[], indent: string): string[] {
   const shown = items.slice(0, MAX_LISTED).map((item) => `${indent}${item}`);
   if (items.length > MAX_LISTED) {
@@ -279,6 +282,7 @@ export function formatDoctorReport(
     'agent-lens doctor',
     `  transcripts  ${report.sourceRoot}`,
     `  archive      ${report.archiveRoot}`,
+    `  ${CODEX_NOT_COVERED_STATEMENT}`,
     '',
     `coverage: ${coverage.mirrored} of ${coverage.found} source files mirrored`,
   ];

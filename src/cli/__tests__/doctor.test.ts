@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 // Through the public barrel, the way anything outside `src/archive/` reaches it.
 import { archiveOnce, buildDoctorReport, SEALED_LEGACY_REASON } from '../../archive/index.js';
 import {
+  CODEX_NOT_COVERED_STATEMENT,
   COVERAGE_GAP_STATEMENT,
   doctor,
   DURABILITY_STATEMENT,
@@ -94,6 +95,7 @@ describe('doctor always states the coverage gap and the durability contract', ()
     expect(output).toContain('1 file archived = 1 verified + 0 diverged + 0 unverifiable');
     expect(output).toContain(COVERAGE_GAP_STATEMENT);
     expect(output).toContain(DURABILITY_STATEMENT);
+    expect(output).toContain(CODEX_NOT_COVERED_STATEMENT);
     expect(output).toContain('agent-lens can only archive what exists while it runs');
     expect(output).toContain('rm -rf ~/.agent-lens/archive loses data permanently');
   });

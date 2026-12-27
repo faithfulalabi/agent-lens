@@ -36,7 +36,12 @@ import {
 } from '../../archive/index.js';
 import { classifyCorpusPath, rowIdOf, sessionDirOf } from '../../corpus/paths.js';
 import { EXIT_INCOMPLETE, EXIT_OK, parseStringFlag } from './archive.js';
-import { COVERAGE_GAP_STATEMENT, DURABILITY_STATEMENT, formatRetention } from './doctor.js';
+import {
+  CODEX_NOT_COVERED_STATEMENT,
+  COVERAGE_GAP_STATEMENT,
+  DURABILITY_STATEMENT,
+  formatRetention,
+} from './doctor.js';
 
 const KNOWN_FLAGS = new Set(['--dataDir', '--transcriptRoot', '--settingsPath']);
 
@@ -194,6 +199,7 @@ export function formatPruneConfirm(report: DoctorReport, target: PruneTarget): s
     'agent-lens prune — permanent, immediate, and there is no undo.',
     '',
     `  archive     ${report.archiveRoot}`,
+    `  ${CODEX_NOT_COVERED_STATEMENT}`,
     `  deleting    ${target.label} — ${target.files} files, ${target.bytes} bytes`,
   ];
   for (const path of target.paths) lines.push(`                ${path}`);

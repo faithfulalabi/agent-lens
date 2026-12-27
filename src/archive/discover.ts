@@ -5,8 +5,8 @@
 // reappearing source is written fresh from byte 0 beside its sealed copy.
 
 import { readdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { relativeUnder } from './paths.js';
+import { basename, join } from 'node:path';
+import { relativeUnder, statSafe } from './paths.js';
 
 const SESSION_SUBDIRS = ['subagents', 'tool-results'] as const;
 
@@ -115,6 +115,59 @@ export function discover(sourceRoot: string, archiveRoot: string): DiscoveredEnt
       existing.presence = 'both';
       // Sticky, so readdir order cannot pick between a plain/sealed pair.
       existing.sealed ||= sealed;
+    }
+  }
+
+  return [...entries.values()].sort((a, b) => (a.relPath < b.relPath ? -1 : 1));
+}
+
+const CODEX_DIRS = ['sessions', 'archived_sessions'] as const;
+
+const ROLLOUT =
+  /^rollout-.+-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/;
+
+/**
+ * Codex rollouts keyed on thread id, so a file Paseo moves between the two dirs
+ * stays one archive file. When both dirs hold a thread, the larger copy wins.
+ */
+export function discoverCodex(codexRoot: string, archiveRoot: string): DiscoveredEntry[] {
+  const entries = new Map<string, DiscoveredEntry>();
+  const sizes = new Map<string, number>();
+
+  for (const dir of CODEX_DIRS) {
+    const found: string[] = [];
+    walkRecursive(join(codexRoot, dir), false, found);
+    for (const sourcePath of found) {
+      const threadId = ROLLOUT.exec(basename(sourcePath))?.[1];
+      if (threadId === undefined) continue;
+      const relPath = `${threadId}.jsonl`;
+      const size = statSafe(sourcePath)?.size ?? 0;
+      // On a tie the first walked (`sessions/`) stays; head+seam catches differing bytes.
+      if ((sizes.get(relPath) ?? -1) >= size) continue;
+      sizes.set(relPath, size);
+      entries.set(relPath, {
+        relPath,
+        sourcePath,
+        archivePath: join(archiveRoot, relPath),
+        presence: 'source-only',
+        sealed: false,
+      });
+    }
+  }
+
+  for (const name of readDirSafe(archiveRoot, false)) {
+    if (!name.endsWith('.jsonl')) continue;
+    const existing = entries.get(name);
+    if (existing === undefined) {
+      entries.set(name, {
+        relPath: name,
+        sourcePath: join(codexRoot, name),
+        archivePath: join(archiveRoot, name),
+        presence: 'archive-only',
+        sealed: false,
+      });
+    } else {
+      existing.presence = 'both';
     }
   }
 
