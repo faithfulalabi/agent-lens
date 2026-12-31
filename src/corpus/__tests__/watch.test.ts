@@ -20,9 +20,9 @@ import type { DatabaseSync } from 'node:sqlite';
 import ts from 'typescript';
 import { createArchiveReader } from '../../archive/read.js';
 import { foldArchive } from '../../db/freshness.js';
-import { readProjects, readSessionList } from '../../db/read.js';
+import { readOrchestrator, readProjects, readSessionList } from '../../db/read.js';
 import { readSidecars } from '../../db/sidecars.js';
-import { recomputeSubagentRollups } from '../../db/write.js';
+import { recomputeSubagentRollups, replaceOrchestratorAgents } from '../../db/write.js';
 import { linkSubagents } from '../../project/subagents.js';
 import { DriftCounter } from '../../transcript/drift.js';
 import {
@@ -62,7 +62,14 @@ import {
   WF_DIR,
   type Sandbox,
 } from './fixtures.js';
-import { codexRollout } from '../../transcript-codex/__tests__/fixtures.js';
+import {
+  codexRollout,
+  prompt,
+  reply,
+  toolCall,
+  toolOutput,
+  usage,
+} from '../../transcript-codex/__tests__/fixtures.js';
 
 const JOURNAL_REL = `${SLUG}/${PARENT}/subagents/workflows/${WF_DIR}/journal.jsonl`;
 
@@ -793,11 +800,20 @@ describe('Paseo workspaces fold a worktree under its main repo', () => {
     expect(listed.map((entry) => entry.id).sort()).toEqual([OTHER, PARENT, WT_ID].sort());
   });
 
-  it('indexes a Codex rollout under its main repo, and wave 2 keeps its header', () => {
+  it('indexes, projects and links a Codex rollout under its main repo', () => {
     const CODEX_ID = 'ffffffff-6666-4666-8666-ffffffffffff';
     const path = join(sandbox.dataDir, 'archive-codex', `${CODEX_ID}.jsonl`);
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, codexRollout({ id: CODEX_ID, cwd: WT, cli: '9.9.9' }));
+    const body = [
+      prompt('fix it'),
+      reply('on it'),
+      toolCall('call-1', 'make'),
+      toolOutput('call-1', 'built'),
+      usage(1000, 600, 50),
+      reply('fixed'),
+      usage(1200, 1100, 20),
+    ];
+    writeFileSync(path, codexRollout({ id: CODEX_ID, cwd: WT, cli: '9.9.9', body }));
     writeWorkspaces([{ cwd: WT, kind: 'worktree', mainRepoRoot: CWD }]);
 
     const report = sweep({ paseoDir: paseoDir() }).tick();
@@ -807,12 +823,19 @@ describe('Paseo workspaces fold a worktree under its main repo', () => {
       project_path: WT,
       project_root: CWD,
       model: 'gpt-test',
-      models: JSON.stringify([['gpt-test', 1]]),
+      models: JSON.stringify([['gpt-test', 2]]),
       harness_version: '9.9.9',
       started_at: '2026-08-20T08:00:00.000Z',
       source_path: path,
-      projection_state: 'empty',
+      projection_state: 'ready',
       drift_json: '{}',
+      turn_count: 1,
+      tool_call_count: 1,
+      tokens_in: 400 + 100,
+      tokens_cache_read: 600 + 1100,
+      tokens_out: 50 + 20,
+      tokens_cache_write: 0,
+      est_cost: null,
     });
     expect(report.indexed_ids).toContain(CODEX_ID);
     expect(row(PARENT)).toMatchObject({ harness: 'claude-code', projection_state: 'ready' });
@@ -820,6 +843,28 @@ describe('Paseo workspaces fold a worktree under its main repo', () => {
     expect(balance.accounted).toBe(balance.walked);
     const projects = readProjects(db).items.map(({ path, session_count }) => [path, session_count]);
     expect(Object.fromEntries(projects)).toEqual({ [CWD]: 3 });
+
+    const agent = { model: null, role: null, status: 'closed', archived_at: null };
+    replaceOrchestratorAgents(db, 'paseo', [
+      {
+        ...agent,
+        agent_id: 'P',
+        session_id: PARENT,
+        provider: 'claude',
+        parent_agent_id: null,
+        created_at: '2026-08-20T07:00:00.000Z',
+      },
+      {
+        ...agent,
+        agent_id: 'K',
+        session_id: CODEX_ID,
+        provider: 'codex',
+        parent_agent_id: 'P',
+        created_at: '2026-08-20T08:00:00.000Z',
+      },
+    ]);
+    expect(readOrchestrator(db, PARENT)?.children[0]?.readable).toBe('yes');
+    expect(readOrchestrator(db, CODEX_ID)?.parent?.readable).toBe('yes');
   });
 
   it('re-reads the file only when its stat moves, and falls back on a malformed one', () => {

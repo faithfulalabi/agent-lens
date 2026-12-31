@@ -24,8 +24,9 @@ import {
   type SidecarDescriptor,
   type SidecarSessionRow,
 } from '../project/subagents.js';
-import type { DriftCounter } from '../transcript/drift.js';
+import { DriftCounter } from '../transcript/drift.js';
 import type { CodexEnvelope } from '../transcript-codex/envelope.js';
+import { projectCodex } from '../transcript-codex/project.js';
 import type { ParsedLine } from '../transcript/line.js';
 import { resolvePersistedOutput, type ResolveEnv, type SpillState } from '../transcript/spill.js';
 import { PROJECTOR_VERSION } from '../transcript/version.js';
@@ -248,6 +249,12 @@ const STAMP_SQL = `UPDATE sessions SET
 
 const SAVEPOINT = 'agent_lens_projection';
 
+interface SessionSource {
+  archive_path: string;
+  source_path: string;
+  harness: string;
+}
+
 /** `ready` wrote a session; `empty` tombstoned a file that projected nothing. */
 export type ProjectionState = 'ready' | 'empty';
 
@@ -271,18 +278,12 @@ export function projectSession(
   // ambient config.
   const row = db
     .prepare('SELECT archive_path, source_path, harness FROM sessions WHERE id = ?')
-    .get(id) as { archive_path: string; source_path: string; harness: string } | undefined;
+    .get(id) as SessionSource | undefined;
   if (row === undefined) throw new Error(`no sessions row to project: ${id}`);
-
-  // The Claude projector would clear the Codex header.
-  if (row.harness === 'codex') {
-    stamp(db, id, fold, 'empty', '{}');
-    return 'empty';
-  }
 
   db.exec(`SAVEPOINT ${SAVEPOINT}`);
   try {
-    const state = writeProjection(db, id, row.archive_path, row.source_path, env, fold);
+    const state = writeProjection(db, id, row, env, fold);
     db.exec(`RELEASE ${SAVEPOINT}`);
     return state;
   } catch (error) {
@@ -297,15 +298,20 @@ export function projectSession(
 function writeProjection(
   db: DatabaseSync,
   id: string,
-  archivePath: string,
-  sourcePath: string,
+  { archive_path: archivePath, source_path: sourcePath, harness }: SessionSource,
   env: ProjectionEnv,
   fold: ArchiveFold,
 ): ProjectionState {
   deleteSessionProjection(db, id);
 
   const read = env.readLines(archivePath);
-  const projection = runPipeline(read.lines, { session_id: id, drift: read.drift });
+  // Codex gets its own counter: Claude's classifier counts every Codex line as an unknown type.
+  const codex = harness === 'codex';
+  const counter = codex ? new DriftCounter() : read.drift;
+  const projection = (codex ? projectCodex : runPipeline)(read.lines, {
+    session_id: id,
+    drift: counter,
+  });
 
   // AFTER the pipeline, because the ids the resolver narrows on are the ids the
   // pipeline just minted. The `Agent` gate is what makes the resolver's cost
@@ -317,18 +323,20 @@ function writeProjection(
       .filter((event) => event.kind === 'tool_call' && event.name === 'Agent')
       .map((event) => event.id),
   );
-  const sidecarRows = linkSubagents(
-    projection.events,
-    env.sidecars(archivePath, sourcePath, toolUseIds),
-    projection.launches,
-    read.drift,
-  );
+  const sidecarRows = codex
+    ? []
+    : linkSubagents(
+        projection.events,
+        env.sidecars(archivePath, sourcePath, toolUseIds),
+        projection.launches,
+        counter,
+      );
 
-  const spills = resolveSpills(read.lines, env.spillEnv(archivePath));
-  // `read.drift`, NOT `projection.drift`: the same counter object went into
-  // `runPipeline`, and the link above may have bumped it since. The snapshot
-  // taken at the pipeline's return cannot carry a key counted after it.
-  const drift = withUnresolvedSpills(read.drift.serialize(), spills.unresolved);
+  const spills = codex
+    ? { byOffset: new Map<number, SpillState>(), unresolved: 0 }
+    : resolveSpills(read.lines, env.spillEnv(archivePath));
+  // Linking subagents can add drift after the projector takes its snapshot.
+  const drift = withUnresolvedSpills(counter.serialize(), spills.unresolved);
 
   const header = projection.header;
   if (header === undefined) {
