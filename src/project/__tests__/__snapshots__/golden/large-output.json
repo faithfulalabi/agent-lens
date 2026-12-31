@@ -17,6 +17,7 @@
       "git_branch": "main",
       "model": "claude-opus-5",
       "models": "[[\"claude-opus-5\",9]]",
+      "harness": "claude-code",
       "harness_version": "2.1.212",
       "title": "Measure byte counts for tracer-bullet emit script",
       "preview": "Run these four commands, one at a time, using the Bash tool, and report the byte\ncount you observe for each:\n  node experiments/tracer-bullet/emit.mjs 1KB\n  node experiments/tracer-bullet/emit.mjs 100",

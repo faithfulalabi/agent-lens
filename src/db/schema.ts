@@ -13,7 +13,7 @@
 // archive: a bump here makes `openDb` remove the file and re-sweep.
 
 /** Bumping this makes `openDb` remove cache.db and recreate it. */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const SCHEMA_DDL = `-- ~/.agent-lens/cache.db
 --
@@ -37,7 +37,7 @@ export const SCHEMA_DDL = `-- ~/.agent-lens/cache.db
 PRAGMA journal_mode = WAL;
 PRAGMA synchronous  = NORMAL;
 PRAGMA foreign_keys = OFF;    -- projections are dropped wholesale, per session, by hand
-PRAGMA user_version = 7;      -- SCHEMA_VERSION; mismatch => unlink + recreate
+PRAGMA user_version = 8;      -- SCHEMA_VERSION; mismatch => unlink + recreate
 
 -- =====================================================================  sessions
 -- The file index AND the session-list row AND the projection freshness header,
@@ -94,6 +94,8 @@ CREATE TABLE sessions (
   model                 TEXT,               -- the model named on the most lines; NOT the last
   models                TEXT NOT NULL DEFAULT '[]', -- own-file distinct models, [[id, calls]], calls DESC,
                                             -- first-seen tiebreak; <synthetic>/NULL excluded
+  harness               TEXT NOT NULL DEFAULT 'claude-code', -- claude-code | codex; set by the sweep
+                                            -- from the archive root
   harness_version       TEXT,               -- \`version\`; transcript-only, groups the drift report
   title                 TEXT,               -- LAST type:'ai-title' line
   preview               TEXT,               -- first human prompt, 200 chars

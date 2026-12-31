@@ -62,6 +62,7 @@ import {
   WF_DIR,
   type Sandbox,
 } from './fixtures.js';
+import { codexRollout } from '../../transcript-codex/__tests__/fixtures.js';
 
 const JOURNAL_REL = `${SLUG}/${PARENT}/subagents/workflows/${WF_DIR}/journal.jsonl`;
 
@@ -790,6 +791,35 @@ describe('Paseo workspaces fold a worktree under its main repo', () => {
     expect(Object.fromEntries(projects)).toEqual({ [CWD]: 3, '/Users/dev/other': 1 });
     const listed = readSessionList(db, { limit: 50, offset: 0, project: CWD }).items;
     expect(listed.map((entry) => entry.id).sort()).toEqual([OTHER, PARENT, WT_ID].sort());
+  });
+
+  it('indexes a Codex rollout under its main repo, and wave 2 keeps its header', () => {
+    const CODEX_ID = 'ffffffff-6666-4666-8666-ffffffffffff';
+    const path = join(sandbox.dataDir, 'archive-codex', `${CODEX_ID}.jsonl`);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, codexRollout({ id: CODEX_ID, cwd: WT, cli: '9.9.9' }));
+    writeWorkspaces([{ cwd: WT, kind: 'worktree', mainRepoRoot: CWD }]);
+
+    const report = sweep({ paseoDir: paseoDir() }).tick();
+
+    expect(row(CODEX_ID)).toMatchObject({
+      harness: 'codex',
+      project_path: WT,
+      project_root: CWD,
+      model: 'gpt-test',
+      models: JSON.stringify([['gpt-test', 1]]),
+      harness_version: '9.9.9',
+      started_at: '2026-08-20T08:00:00.000Z',
+      source_path: path,
+      projection_state: 'empty',
+      drift_json: '{}',
+    });
+    expect(report.indexed_ids).toContain(CODEX_ID);
+    expect(row(PARENT)).toMatchObject({ harness: 'claude-code', projection_state: 'ready' });
+    const balance = conservationOf(report);
+    expect(balance.accounted).toBe(balance.walked);
+    const projects = readProjects(db).items.map(({ path, session_count }) => [path, session_count]);
+    expect(Object.fromEntries(projects)).toEqual({ [CWD]: 3 });
   });
 
   it('re-reads the file only when its stat moves, and falls back on a malformed one', () => {

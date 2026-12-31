@@ -75,8 +75,8 @@ const PAGE_KEYS = ['items', 'limit', 'offset', 'has_more'];
 // The response bodies, named so every access below is typed. The key-set
 // assertions are what check the wire shape; these only type the reads.
 
-/** Every list row is a `SessionRow` plus the server-stamped `live`. */
-type ListedRow = SessionRow & { live: boolean };
+/** Every list row is a `SessionRow` plus the server-stamped `live` and agent role. */
+type ListedRow = SessionRow & { live: boolean; orchestrator_role: string | null };
 
 interface DetailBody {
   session: SessionDetailHeader & { live: boolean; orchestrator: OrchestratorDetail | null };
@@ -266,7 +266,7 @@ describe('1. GET /api/sessions (spec:271-286)', () => {
     expect(status).toBe(200);
     expectKeys(body, PAGE_KEYS);
     expect(body.items.length).toBeGreaterThan(0);
-    for (const row of body.items) expectKeys(row, SESSION_ROW_KEYS);
+    for (const row of body.items) expectKeys(row, [...SESSION_ROW_KEYS, 'orchestrator_role']);
     // Task 0.17: the model lists are arrays of ids on the wire, never pairs.
     for (const row of body.items) {
       for (const list of [row.models, row.sub_models]) {
@@ -276,6 +276,27 @@ describe('1. GET /api/sessions (spec:271-286)', () => {
     }
     // `live` is stamped, never a column: historical fixtures are not live.
     expect(body.items.every((row) => row.live === false)).toBe(true);
+  });
+
+  it('stamps each row with its agent role from one id-keyed query', async () => {
+    replaceOrchestratorAgents(db, 'paseo', [
+      {
+        agent_id: 'A',
+        session_id: SEEDED,
+        provider: 'codex',
+        model: null,
+        role: 'critic',
+        status: 'closed',
+        archived_at: null,
+        parent_agent_id: null,
+        created_at: '2026-08-14T09:00:00.000Z',
+      },
+    ]);
+
+    const { body } = await getJson<Page<ListedRow>>('/api/sessions');
+    const roles = Object.fromEntries(body.items.map((row) => [row.id, row.orchestrator_role]));
+    expect(roles).toEqual({ [SEEDED]: 'critic', [SESSION_ID]: null, [DRIFTY]: null });
+    expect(body.items.every((row) => row.harness === 'claude-code')).toBe(true);
   });
 
   it('filters on project and q, and sorts by key', async () => {

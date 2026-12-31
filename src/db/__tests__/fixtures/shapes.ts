@@ -13,6 +13,7 @@ export const SESSION_ROW_KEYS = [
   'git_branch',
   'model',
   'models',
+  'harness',
   'harness_version',
   'started_at',
   'last_activity_at',

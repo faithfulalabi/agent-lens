@@ -75,7 +75,12 @@ export interface ScanResult {
  * `sourceRoot` is used for path math alone: nothing here reads it, and nothing
  * here writes anywhere.
  */
-export function scanCorpus(db: DatabaseSync, archiveRoot: string, sourceRoot: string): ScanResult {
+export function scanCorpus(
+  db: DatabaseSync,
+  archiveRoot: string,
+  sourceRoot: string,
+  classify: typeof classifyCorpusPath = classifyCorpusPath,
+): ScanResult {
   const result: ScanResult = {
     changed: [],
     unchanged: 0,
@@ -88,6 +93,7 @@ export function scanCorpus(db: DatabaseSync, archiveRoot: string, sourceRoot: st
   walk(archiveRoot, {
     archiveRoot,
     sourceRoot,
+    classify,
     indexed: readIndexedFolds(db),
     // A hot file and its sealed twin share a logical name; the first one walked
     // wins, and the second is not a second file.
@@ -100,6 +106,7 @@ export function scanCorpus(db: DatabaseSync, archiveRoot: string, sourceRoot: st
 interface WalkState {
   archiveRoot: string;
   sourceRoot: string;
+  classify: typeof classifyCorpusPath;
   indexed: ReadonlyMap<string, IndexedRow>;
   seen: Set<string>;
   result: ScanResult;
@@ -134,7 +141,7 @@ function visitFile(path: string, state: WalkState): void {
     return;
   }
 
-  const kind = classifyCorpusPath(relPath);
+  const kind = state.classify(relPath);
   if (kind === 'excluded') {
     result.excluded.push(relPath);
     return;

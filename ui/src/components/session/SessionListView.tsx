@@ -192,6 +192,8 @@ function SortChevron({ direction }: { direction: SortDirection }) {
   return <Glyph size={12} aria-hidden="true" className="inline-block" />;
 }
 
+const CHIP = 'shrink-0 rounded-md bg-surface-raised px-1.5 py-0.5 font-mono text-2xs text-muted';
+
 function SessionRow({
   row,
   now,
@@ -221,6 +223,7 @@ function SessionRow({
       data-slot="session-row"
       aria-label={
         `${label}, ${row.project_root}${worktree ? `, worktree ${worktree}` : ''}, ` +
+        `${row.harness}${row.orchestrator_role ? `, ${row.orchestrator_role}` : ''}, ` +
         `${status.label}, ${row.turn_count} turns, ` +
         `active ${active}${pending ? ', sub-agent totals still being summed' : ''}`
       }
@@ -231,11 +234,18 @@ function SessionRow({
     >
       <span data-column="session" className="min-w-0">
         <span className="block truncate text-sm font-medium">{label}</span>
-        <span
-          className="mt-1.5 block truncate font-mono text-2xs text-muted"
-          title={row.project_path}
-        >
-          {worktree || row.project_path}
+        <span className="mt-1.5 flex min-w-0 items-center gap-1.5">
+          <span data-slot="session-harness" className={CHIP}>
+            {row.harness}
+          </span>
+          {row.orchestrator_role && (
+            <span data-slot="session-role" className={CHIP}>
+              {row.orchestrator_role}
+            </span>
+          )}
+          <span className="min-w-0 truncate font-mono text-2xs text-muted" title={row.project_path}>
+            {worktree || row.project_path}
+          </span>
         </span>
       </span>
       <time

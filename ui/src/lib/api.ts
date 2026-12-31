@@ -60,6 +60,7 @@ export interface SessionListRow {
   model: string | null;
   /** The main session's models, most API calls first. `<synthetic>` never appears. */
   models: string[];
+  harness: 'claude-code' | 'codex';
   harness_version: string | null;
   started_at: string;
   last_activity_at: string;
@@ -85,6 +86,8 @@ export interface SessionListRow {
   rollup_state: 'own' | 'complete';
   has_drift: boolean;
   live: boolean;
+  /** The launching agent's role. Only the list route sends it, so the detail header lacks it. */
+  orchestrator_role?: string | null;
 }
 
 /** One row of the `turns` array on the detail response. */

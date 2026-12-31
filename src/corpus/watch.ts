@@ -33,7 +33,12 @@
 
 import type { DatabaseSync } from 'node:sqlite';
 import { createArchiveReader, type ArchiveReader } from '../archive/read.js';
-import { resolveArchiveRoot, resolvePaseoDir, resolveTranscriptRoot } from '../archive/paths.js';
+import {
+  resolveArchiveRoot,
+  resolveCodexArchiveRoot,
+  resolvePaseoDir,
+  resolveTranscriptRoot,
+} from '../archive/paths.js';
 import { createContentEnv, createContentResolver, createSpillLocator } from '../content/resolve.js';
 import { ensureProjected } from '../db/freshness.js';
 import { readChildSessionIds, readEventArchivePath, readMeta, readTreeRoots } from '../db/read.js';
@@ -45,14 +50,22 @@ import {
   replaceOrchestratorAgents,
   replaceOrchestratorWorkspaces,
   setParentSession,
+  upsertCodexSessionIndex,
   upsertSessionIndex,
   writeMeta,
 } from '../db/write.js';
 import { agentsStamp, readAgents } from '../paseo/agents.js';
 import { readWorkspaces, workspacesStamp } from '../paseo/workspaces.js';
+import { foldCodexEnvelope } from '../transcript-codex/envelope.js';
 import { createProjectionEnv } from './env.js';
-import { decodeProjectDir, projectSlugOf, rowIdOf, workflowParentOf } from './paths.js';
-import { scanCorpus } from './scan.js';
+import {
+  classifyCodexPath,
+  decodeProjectDir,
+  projectSlugOf,
+  rowIdOf,
+  workflowParentOf,
+} from './paths.js';
+import { scanCorpus, type ScanResult } from './scan.js';
 
 const INTERVAL_MS = 1000;
 
@@ -212,6 +225,7 @@ export function createCorpusSweep(options: SweepOptions): CorpusSweep & { bind()
   const intervalMs = options.intervalMs ?? INTERVAL_MS;
   const deadlineMs = options.wave2DeadlineMs ?? WAVE2_DEADLINE_MS;
   const archiveRoot = resolveArchiveRoot(options.dataDir);
+  const codexArchiveRoot = resolveCodexArchiveRoot(options.dataDir);
   const sourceRoot = resolveTranscriptRoot(options.transcriptRoot);
   const paseoDir = resolvePaseoDir(options.paseoDir);
   const reader = options.reader ?? createArchiveReader();
@@ -223,12 +237,7 @@ export function createCorpusSweep(options: SweepOptions): CorpusSweep & { bind()
 
   const runWave1 = (report: SweepReport): void => {
     const scan = scanCorpus(db, archiveRoot, sourceRoot);
-    report.walked += scan.walked;
-    report.unchanged += scan.unchanged;
-    report.deferred += scan.deferred;
-    report.ignored += scan.ignored;
-    report.excluded.push(...scan.excluded);
-    report.unkeyable.push(...scan.unkeyable);
+    countScan(report, scan);
 
     // NEWEST FIRST, so the rows the product opens on exist first. A session's
     // fold mtime is `max(child mtime)`, which is the better recency signal: a
@@ -268,6 +277,35 @@ export function createCorpusSweep(options: SweepOptions): CorpusSweep & { bind()
         setParentSession(db, id, parent);
         report.deferred_wf_sidecars += 1;
       }
+    }
+
+    // `source_path` is the archive path: nothing reads a Codex row's source.
+    const codexScan = scanCorpus(db, codexArchiveRoot, codexArchiveRoot, classifyCodexPath);
+    countScan(report, codexScan);
+    for (const entry of codexScan.changed) {
+      let envelope;
+      try {
+        envelope = foldCodexEnvelope(
+          reader.read(entry.archivePath, 0, reader.size(entry.archivePath)).toString('utf8'),
+        );
+      } catch {
+        envelope = undefined;
+      }
+      if (envelope === undefined) {
+        report.envelope_incomplete.push(entry.relPath);
+        continue;
+      }
+      const id = rowIdOf(entry.relPath);
+      upsertCodexSessionIndex(db, {
+        id,
+        source_path: entry.sourcePath,
+        archive_path: entry.archivePath,
+        file_mtime_ms: entry.fold.mtime_ms,
+        file_size: entry.fold.size,
+        ...envelope,
+      });
+      report.indexed += 1;
+      report.indexed_ids.push(id);
     }
 
     refreshPaseoWorkspaces(db, paseoDir);
@@ -369,6 +407,15 @@ export function createCorpusSweep(options: SweepOptions): CorpusSweep & { bind()
     },
   };
   return handle;
+}
+
+function countScan(report: SweepReport, scan: ScanResult): void {
+  report.walked += scan.walked;
+  report.unchanged += scan.unchanged;
+  report.deferred += scan.deferred;
+  report.ignored += scan.ignored;
+  report.excluded.push(...scan.excluded);
+  report.unkeyable.push(...scan.unkeyable);
 }
 
 /**

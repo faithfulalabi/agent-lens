@@ -98,6 +98,7 @@ const SESSIONS_COLUMNS = [
   'git_branch',
   'model',
   'models',
+  'harness',
   'harness_version',
   'title',
   'preview',
@@ -266,7 +267,7 @@ describe('the v2 DDL survives the transport', () => {
 
 describe('★ the full column set of every table, as SET EQUALITY', () => {
   it.each([
-    ['sessions', SESSIONS_COLUMNS, 54],
+    ['sessions', SESSIONS_COLUMNS, 55],
     ['turns', TURNS_COLUMNS, 19],
     ['events', EVENTS_COLUMNS, 41],
     ['meta', META_COLUMNS, 2],
@@ -291,7 +292,7 @@ describe('★ the full column set of every table, as SET EQUALITY', () => {
       eaten.exec(SCHEMA_DDL.replace(/\\\n/g, ''));
 
       const columns = columnNames(eaten, 'sessions');
-      expect(columns).toHaveLength(53);
+      expect(columns).toHaveLength(54);
       expect(columns).not.toContain('file_size');
       expect([...columns].sort()).not.toEqual([...SESSIONS_COLUMNS].sort());
 
@@ -482,6 +483,19 @@ function statementsAt75(): string {
   return bumped + STATEMENTS_ADDED_AT_7_5;
 }
 
+// Version 8: `harness` on `sessions`, on the same replace-with-guard terms.
+function statementsAt008(): string {
+  const at007 = statementsAt007();
+  const bumped = at007.replace('PRAGMA user_version = 7;', 'PRAGMA user_version = 8;');
+  expect(bumped).not.toBe(at007);
+  const withHarness = bumped.replace(
+    '  harness_version TEXT,\n',
+    "  harness TEXT NOT NULL DEFAULT 'claude-code',\n  harness_version TEXT,\n",
+  );
+  expect(withHarness).not.toBe(bumped);
+  return withHarness;
+}
+
 // Version 7: the `orchestrator_agents` table, on the same replace-with-guard terms.
 function statementsAt007(): string {
   const at006 = statementsAt006();
@@ -628,13 +642,13 @@ const AUDITED_COLUMNS: ReadonlyArray<readonly [table: string, column: string]> =
 
 describe('the audit changed comments only — the statements did not move, and 7.5 added exactly two', () => {
   it('the DDL, stripped of comments, equals main @ d5c66d1 plus every later statement exactly', () => {
-    expect(withoutComments(SCHEMA_DDL)).toBe(withoutComments(statementsAt007()));
+    expect(withoutComments(SCHEMA_DDL)).toBe(withoutComments(statementsAt008()));
   });
 
   it('the version bump is SCHEMA_VERSION itself, so the two sites cannot drift', () => {
     // A mismatch between the two sites would recreate cache.db on every open.
     expect(SCHEMA_DDL).toContain(`PRAGMA user_version = ${SCHEMA_VERSION};`);
-    expect(SCHEMA_VERSION).toBe(7);
+    expect(SCHEMA_VERSION).toBe(8);
   });
 });
 

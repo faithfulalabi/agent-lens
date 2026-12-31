@@ -146,6 +146,12 @@ export function classifyCorpusPath(relPath: string): CorpusKind {
   return 'ignored';
 }
 
+/** `archive-codex/` is flat: every `<threadId>.jsonl` is a session, anything else is ignored. */
+export function classifyCodexPath(relPath: string): CorpusKind {
+  const parts = segments(relPath);
+  return parts.length === 1 && parts[0]!.endsWith(TRANSCRIPT_EXT) ? 'session' : 'ignored';
+}
+
 /**
  * The top-level session a `subagents/workflows/` sidecar belongs to, by string
  * math over `<slug>/<stem>/subagents/workflows/wf_<id>/agent-*.jsonl`.

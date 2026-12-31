@@ -258,6 +258,7 @@ describe('the API client returns the shared wire shapes', () => {
     git_branch: 'main',
     model: 'claude-sonnet-5',
     models: ['claude-sonnet-5'],
+    harness: 'claude-code',
     harness_version: '2.0.0',
     started_at: '2026-07-29T10:00:00.000Z',
     last_activity_at: '2026-07-29T10:05:00.000Z',
