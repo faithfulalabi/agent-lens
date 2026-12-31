@@ -27,6 +27,7 @@ import {
   readHealthCounts,
   readMeta,
   readOrchestrator,
+  readOrchestratorRoles,
   readProjects,
   readSessionHeader,
   readSessionList,
@@ -363,7 +364,8 @@ export function registerApi(app: Hono, deps: ApiDeps): void {
   const { db, env } = deps;
 
   // 1. The list. One indexed pass over precomputed columns: no join, no
-  //    aggregate, no file touched. `live` is stamped here, per spec:278.
+  //    aggregate, no file touched. `live` is stamped here, per spec:278, and the agent
+  //    role comes from one id-keyed query beside it.
   app.get('/api/sessions', (c) => {
     const query = c.req.query();
     const page = parsePageParams(query);
@@ -376,10 +378,18 @@ export function registerApi(app: Hono, deps: ApiDeps): void {
     if (query.q !== undefined && query.q !== '') filter.q = query.q;
 
     const listed = readSessionList(db, filter);
+    const roles = readOrchestratorRoles(
+      db,
+      listed.items.map((row) => row.id),
+    );
     const now = Date.now();
     return c.json({
       ...listed,
-      items: listed.items.map((row) => ({ ...row, live: isLive(row.last_activity_at, now) })),
+      items: listed.items.map((row) => ({
+        ...row,
+        live: isLive(row.last_activity_at, now),
+        orchestrator_role: roles.get(row.id) ?? null,
+      })),
     });
   });
 

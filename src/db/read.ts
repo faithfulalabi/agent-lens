@@ -61,6 +61,7 @@ export interface SessionRow {
   model: string | null;
   /** Every model this file used, most API calls first. `<synthetic>` never appears. */
   models: string[];
+  harness: 'claude-code' | 'codex';
   harness_version: string | null;
   started_at: string;
   last_activity_at: string;
@@ -299,7 +300,7 @@ const SORT_EXPRESSIONS: Readonly<Record<SessionSort, string>> = {
  * The list columns, explicit. Never `SELECT *`: `schema.ts:8-10` records that a
  * silently dropped column is the exact failure this schema has already had.
  */
-const SESSION_LIST_COLUMNS = `id, title, preview, project_path, project_root, git_branch, model, models, harness_version,
+const SESSION_LIST_COLUMNS = `id, title, preview, project_path, project_root, git_branch, model, models, harness, harness_version,
      started_at, last_activity_at, turn_count, tool_call_count, error_count,
      tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, est_cost,
      agent_count, sub_tool_call_count, sub_error_count, sub_tokens_in, sub_tokens_out,
@@ -535,6 +536,24 @@ export function readOrchestrator(db: DatabaseSync, id: string): OrchestratorDeta
     )
     .all(self.name, self.agent_id) as unknown as OrchestratorAgent[];
   return { ...self, parent: parent ?? null, children };
+}
+
+/** Each session's agent role, picking the agent {@link readOrchestrator} picks. */
+export function readOrchestratorRoles(
+  db: DatabaseSync,
+  ids: readonly string[],
+): Map<string, string | null> {
+  const roles = new Map<string, string | null>();
+  if (ids.length === 0) return roles;
+  const holes = ids.map(() => '?').join(', ');
+  const rows = db
+    .prepare(
+      `SELECT session_id, role FROM orchestrator_agents WHERE session_id IN (${holes})
+       ORDER BY created_at DESC, agent_id`,
+    )
+    .all(...ids) as unknown as Array<{ session_id: string; role: string | null }>;
+  for (const { session_id, role } of rows) if (!roles.has(session_id)) roles.set(session_id, role);
+  return roles;
 }
 
 // --- Turns -----------------------------------------------------------------

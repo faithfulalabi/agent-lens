@@ -17,6 +17,7 @@
       "git_branch": "main",
       "model": "claude-opus-5",
       "models": "[[\"claude-opus-5\",4]]",
+      "harness": "claude-code",
       "harness_version": "2.1.212",
       "title": "Calculate 2 + 2",
       "preview": "What is 2 + 2? Answer in one word.",

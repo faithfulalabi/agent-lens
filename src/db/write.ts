@@ -25,6 +25,7 @@ import {
   type SidecarSessionRow,
 } from '../project/subagents.js';
 import type { DriftCounter } from '../transcript/drift.js';
+import type { CodexEnvelope } from '../transcript-codex/envelope.js';
 import type { ParsedLine } from '../transcript/line.js';
 import { resolvePersistedOutput, type ResolveEnv, type SpillState } from '../transcript/spill.js';
 import { PROJECTOR_VERSION } from '../transcript/version.js';
@@ -100,6 +101,40 @@ const UPSERT_INDEX_SQL = `INSERT INTO sessions
 /** The Tier-A writer. Touches no Tier-B stamp, so it never invalidates by accident. */
 export function upsertSessionIndex(db: DatabaseSync, row: SessionIndexRow): void {
   db.prepare(UPSERT_INDEX_SQL).run({ ...row });
+}
+
+const UPSERT_CODEX_SQL = `INSERT INTO sessions
+    (id, source_path, archive_path, file_mtime_ms, file_size,
+     project_path, project_root, started_at, last_activity_at,
+     harness, model, models, harness_version)
+  VALUES
+    (:id, :source_path, :archive_path, :file_mtime_ms, :file_size,
+     :project_path, ${rootOf(':project_path')}, :started_at, :last_activity_at,
+     'codex', :model, :models, :harness_version)
+  ON CONFLICT(id) DO UPDATE SET
+    source_path      = excluded.source_path,
+    archive_path     = excluded.archive_path,
+    file_mtime_ms    = excluded.file_mtime_ms,
+    file_size        = excluded.file_size,
+    project_path     = excluded.project_path,
+    project_root     = excluded.project_root,
+    started_at       = excluded.started_at,
+    last_activity_at = excluded.last_activity_at,
+    harness          = excluded.harness,
+    model            = excluded.model,
+    models           = excluded.models,
+    harness_version  = excluded.harness_version`;
+
+export function upsertCodexSessionIndex(
+  db: DatabaseSync,
+  row: SessionIndexRow & CodexEnvelope,
+): void {
+  db.prepare(UPSERT_CODEX_SQL).run({
+    ...row,
+    model: row.model ?? null,
+    models: JSON.stringify(row.models),
+    harness_version: row.harness_version ?? null,
+  });
 }
 
 const UPSERT_SIDECAR_SQL = `INSERT INTO sessions
@@ -234,9 +269,16 @@ export function projectSession(
   // roots, so the anchor is the only thing it cannot compute — and taking it off
   // the row keeps the resolver hermetic where re-deriving the root would read
   // ambient config.
-  const row = db.prepare('SELECT archive_path, source_path FROM sessions WHERE id = ?').get(id) as
-    { archive_path: string; source_path: string } | undefined;
+  const row = db
+    .prepare('SELECT archive_path, source_path, harness FROM sessions WHERE id = ?')
+    .get(id) as { archive_path: string; source_path: string; harness: string } | undefined;
   if (row === undefined) throw new Error(`no sessions row to project: ${id}`);
+
+  // The Claude projector would clear the Codex header.
+  if (row.harness === 'codex') {
+    stamp(db, id, fold, 'empty', '{}');
+    return 'empty';
+  }
 
   db.exec(`SAVEPOINT ${SAVEPOINT}`);
   try {

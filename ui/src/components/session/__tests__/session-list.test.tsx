@@ -341,6 +341,23 @@ describe('no row label renders a harness tag (Test 4)', () => {
     expect(labels[2]).not.toContain('worktree');
   });
 
+  it('marks each row with its harness, and with its agent role when one is known', () => {
+    const links =
+      markupOf([
+        makeSessionRow({ id: 'cx', harness: 'codex', orchestrator_role: 'critic' }),
+        makeSessionRow({ id: 'cc' }),
+      ]).match(/<a\b[^>]*>.*?<\/a>/g) ?? [];
+    expect(links).toHaveLength(2);
+    const labels = links.map((link) => /aria-label="([^"]*)"/.exec(link)?.[1] ?? '');
+
+    expect(links[0]).toMatch(/data-slot="session-harness"[^>]*>codex</);
+    expect(links[0]).toMatch(/data-slot="session-role"[^>]*>critic</);
+    expect(labels[0]).toContain(', codex, critic, ');
+    expect(links[1]).toMatch(/data-slot="session-harness"[^>]*>claude-code</);
+    expect(links[1]).not.toContain('session-role');
+    expect(labels[1]).toContain(', claude-code, ');
+  });
+
   it('still renders an ordinary prompt as the label', () => {
     expect(markupOf([makeSessionRow({ title: 'ship the projector' })])).toContain(
       'ship the projector',

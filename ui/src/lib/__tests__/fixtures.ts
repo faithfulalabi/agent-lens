@@ -45,6 +45,7 @@ export function makeSessionRow(overrides: Partial<SessionListRow> = {}): Session
     git_branch: 'main',
     model: 'claude-sonnet-5',
     models: ['claude-sonnet-5'],
+    harness: 'claude-code',
     harness_version: '2.0.0',
     started_at: '2026-07-29T09:00:00.000Z',
     last_activity_at: '2026-07-29T09:30:00.000Z',
