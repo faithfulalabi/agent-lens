@@ -63,9 +63,20 @@ import { fileURLToPath } from 'node:url';
 const SRC_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
 /** Each external format's one reader. Paseo records spell their own `sessionId`. */
-const FORMAT_DOORS = ['transcript/', 'paseo/'];
+const FORMAT_DOORS = ['transcript/', 'transcript-codex/', 'paseo/'];
 
-/** The door. Ten identifier-shaped names anchored; `message.content` literal. */
+/** Codex rollout names. Only `transcript-codex/` may spell them. */
+const CODEX_TERMS = [
+  'response_item',
+  'event_msg',
+  'session_meta',
+  'turn_context',
+  'last_token_usage',
+  'cached_input_tokens',
+  'custom_tool_call',
+] as const;
+
+/** The door. Identifier-shaped names anchored; `message.content` literal. */
 const TERMS = [
   'sessionId',
   'parentUuid',
@@ -78,6 +89,7 @@ const TERMS = [
   'attachment',
   'origin',
   'isMeta',
+  ...CODEX_TERMS,
 ] as const;
 
 const PATTERNS: ReadonlyMap<string, RegExp> = new Map(
@@ -690,7 +702,7 @@ const SUPPRESSIONS: readonly Suppression[] = [
  * Every `.ts` under `src/`, outside the door. Repo-relative, sorted.
  *
  * ★ TESTS ARE IN SCOPE (task 4.5), which is why the two self-exclusions below
- * exist. This file stores all eleven terms as data and `projector-version.test.ts`
+ * exist. This file stores every term as data and `projector-version.test.ts`
  * names several while explaining itself, so each would report ITSELF as an
  * unreviewed read of every term it polices — a guard that must suppress its own
  * source is not policing anything. Nothing else is excused by name.
@@ -836,7 +848,7 @@ describe('the door reds when the property it protects is broken', () => {
   // comparison inline would prove nothing: softening a real body would leave an
   // inline control green.
 
-  it('each of the 11 names reds on its own, and removing it greens', () => {
+  it('each name reds on its own, and removing it greens', () => {
     for (const term of TERMS) {
       const planted = scanFile(SCRATCH, `const x = ${term};\n`);
       const { unexpected } = unreviewed(planted);
@@ -850,17 +862,19 @@ describe('the door reds when the property it protects is broken', () => {
     }
   });
 
-  it('src/transcript/ and src/paseo/ are exempt, and one directory up is not', () => {
+  it('src/transcript/, src/transcript-codex/ and src/paseo/ are exempt, and one directory up is not', () => {
     // The exemption is by directory, so the same text reds outside it.
     const text = 'const id = sessionId;\n';
     expect(unreviewed(scanFile('db/elsewhere.ts', text)).unexpected).toHaveLength(1);
 
     expect(sourceFiles().filter((file) => file.startsWith('transcript/'))).toEqual([]);
     expect(sourceFiles().filter((file) => file.startsWith('paseo/'))).toEqual([]);
+    expect(sourceFiles().filter((file) => file.startsWith('transcript-codex/'))).toEqual([]);
 
     // …and the exemption removes REAL matches rather than being vacuous.
     expect(scanFile('transcript/accessors.ts').length).toBeGreaterThan(0);
     expect(scanFile('paseo/agents.ts').length).toBeGreaterThan(0);
+    expect(scanFile('transcript-codex/project.ts').length).toBeGreaterThan(0);
   });
 
   it('test files are IN scope, and only the two guards excuse themselves', () => {

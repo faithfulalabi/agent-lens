@@ -21,11 +21,11 @@ import { PROJECTOR_VERSION } from '../transcript/version.js';
 
 const SRC_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 
-/** Both halves of the projector. */
-const HASHED_TREES = ['transcript', 'project'] as const;
+/** Both Claude halves of the projector, and the Codex door. */
+const HASHED_TREES = ['transcript', 'transcript-codex', 'project'] as const;
 
 /** One string, not an object: git drops an identical wrapped version line out of the conflict. */
-const PROJECTOR_PIN = '23:f2dc8eced1b8c7e1bd6830d2e239dd131b75c19f588d40619e7e84151d59135e';
+const PROJECTOR_PIN = '24:963ec18ec76d90ea517771706e8f2a4c010c0fe5fac306ad2bcebb50cf04c2a2';
 const PROJECTOR_SOURCE_SHA = PROJECTOR_PIN.slice(PROJECTOR_PIN.indexOf(':') + 1);
 
 interface HashedFile {
@@ -74,7 +74,7 @@ function bumpMessage(actual: string): string {
     'in the same diff that bumps the constant.\n' +
     '  If this follows a merge or rebase where both sides bumped to the same version, the ' +
     'projectors collide: bump past both, re-run, and paste the new sha.\n' +
-    '  Adding or removing a file under src/transcript/ or src/project/ reds this too: ' +
+    '  Adding or removing a file under src/transcript/, src/transcript-codex/ or src/project/ reds this too: ' +
     'recompute AFTER npm run format, then bump PROJECTOR_VERSION and paste the printed sha.'
   );
 }
@@ -112,6 +112,8 @@ describe('PROJECTOR_VERSION is guarded by a committed source hash', () => {
     }
     expect(paths).toContain('project/pipeline.ts');
     expect(paths).toContain('project/subagents.ts');
+    expect(paths).toContain('transcript-codex/envelope.ts');
+    expect(paths).toContain('transcript-codex/project.ts');
 
     expect(paths.filter((path) => path.endsWith('.test.ts'))).toEqual([]);
     expect(paths.filter((path) => path.includes('__tests__/'))).toEqual([]);

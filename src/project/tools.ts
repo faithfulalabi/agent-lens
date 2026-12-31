@@ -143,12 +143,14 @@ function headPreview(text: string): string {
  * `src_offset`/`src_len` and then indexes the row's own `block_index`, both of
  * which a tool call already carries.
  */
-export function toolInput(input: Readonly<Record<string, unknown>> | undefined): ProjectedInput {
+export function toolInput(
+  input: Readonly<Record<string, unknown>> | string | undefined,
+): ProjectedInput {
   if (input === undefined) {
     return { input: undefined, input_bytes: undefined, input_storage: 'absent' };
   }
 
-  const text = JSON.stringify(input);
+  const text = typeof input === 'string' ? input : JSON.stringify(input);
   const bytes = byteLength(text);
   return bytes > INLINE_MAX
     ? { input: headPreview(text), input_bytes: bytes, input_storage: 'line_ref' }
@@ -214,12 +216,15 @@ function statusOf(result: ToolResult): 'ok' | 'error' | 'denied' {
   return result.is_error ? 'error' : 'ok';
 }
 
-/** The output clauses, spill first. Writes onto the row the call already owns. */
-function storeOutput(event: ProjectedEvent, text: string): void {
+/**
+ * The output clauses, spill first. Writes onto the row the call already owns. `spills` is
+ * false for a harness whose outputs never point at a spill file.
+ */
+function storeOutput(event: ProjectedEvent, text: string, spills: boolean): void {
   const bytes = byteLength(text);
   event.text_bytes = bytes;
 
-  if (claimsPersistedOutput(text)) {
+  if (spills && claimsPersistedOutput(text)) {
     // The size never gets a vote: every claim measured sits under the cap, and
     // `text_bytes` sizes the marker block so the writer has a number before it
     // resolves anything. `spill_path` stays undefined — resolving it needs the
@@ -286,6 +291,7 @@ export function joinToolCalls(
   results: ReadonlyMap<string, ToolResult>,
   notifications: readonly TaskNotification[],
   drift: DriftCounter,
+  { spills = true }: { spills?: boolean } = {},
 ): void {
   // Last notification wins: the harness states outright that one agent may
   // notify more than once, and the newest answer is the one to publish.
@@ -332,6 +338,6 @@ export function joinToolCalls(
       backPatch(event, answers.get(event.id));
       continue;
     }
-    storeOutput(event, result.text);
+    storeOutput(event, result.text, spills);
   }
 }
